@@ -21,6 +21,8 @@
 <a href="https://discord.gg/A5dEg4REcP"><img src="https://img.shields.io/badge/JOIN-THE%20DISCORD-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="48" alt="Discord"></a>
 &nbsp;
 <a href="https://www.reddit.com/user/DroopyDudeYouTube/"><img src="https://img.shields.io/badge/FOLLOW-ON%20REDDIT-FF4500?style=for-the-badge&logo=reddit&logoColor=white" height="48" alt="Reddit"></a>
+&nbsp;
+<a href="https://www.youtube.com/@DroopyDude"><img src="https://img.shields.io/badge/WATCH-ON%20YOUTUBE-FF0000?style=for-the-badge&logo=youtube&logoColor=white" height="48" alt="YouTube"></a>
 
 <br><br>
 
