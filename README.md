@@ -9,6 +9,12 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/USER/REPO/releases/latest">
+    <img src="https://img.shields.io/badge/DOWNLOAD-LATEST-brightgreen?style=for-the-badge&logo=github">
+  </a>
+</p>
+
+<p align="center">
   <a href="#features">Features</a> •
   <a href="#installation">Installation</a> •
   <a href="#how-to-play-together">Multiplayer</a> •
