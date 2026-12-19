@@ -19,6 +19,8 @@
 <a href="https://github.com/DroopyDude/TWDSASMULTI/releases/tag/InDevelopment"><img src="https://img.shields.io/badge/DOWNLOAD-LATEST%20BUILD-2ea44f?style=for-the-badge&logo=github&logoColor=white" height="48" alt="Download"></a>
 &nbsp;
 <a href="https://discord.gg/A5dEg4REcP"><img src="https://img.shields.io/badge/JOIN-THE%20DISCORD-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="48" alt="Discord"></a>
+&nbsp;
+<a href="https://www.reddit.com/user/DroopyDudeYouTube/"><img src="https://img.shields.io/badge/FOLLOW-ON%20REDDIT-FF4500?style=for-the-badge&logo=reddit&logoColor=white" height="48" alt="Reddit"></a>
 
 <br><br>
 
