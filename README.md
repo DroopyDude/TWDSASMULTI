@@ -30,3 +30,19 @@
 </div>
 
 ---
+
+## Features
+
+text
+
+## Installation
+
+text
+
+## How to Play Together
+
+text
+
+## FAQ
+
+text
