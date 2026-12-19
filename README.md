@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/USER/REPO/releases/latest">
+  <a href="https://github.com/DroopyDude/TWDSASMULTI/releases/latest">
     <img src="https://img.shields.io/badge/DOWNLOAD-LATEST-brightgreen?style=for-the-badge&logo=github">
   </a>
 </p>
