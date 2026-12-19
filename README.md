@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/ThumbnailBlur.png" alt="TWD Saints & Sinners Multiplayer Mod" width="800">
+<img src="assets/ThumbnailBlur.png?v=2" alt="TWD Saints & Sinners Multiplayer Mod" width="800">
 
 <br><br>
 
