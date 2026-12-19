@@ -7,3 +7,10 @@
 <p align="center">
   Multiplayer Mod for "The Walking Dead: Saints and Sinners - Chapter 2 Retribution"
 </p>
+
+<p align="center">
+  <a href="#features">Features</a> •
+  <a href="#installation">Installation</a> •
+  <a href="#how-to-play-together">Multiplayer</a> •
+  <a href="#faq">FAQ</a>
+</p>
