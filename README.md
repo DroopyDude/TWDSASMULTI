@@ -16,7 +16,7 @@
 
 <br><br>
 
-<a href="https://github.com/DroopyDude/TWDSASMULTI/releases/tag/InDevelopment"><img src="https://img.shields.io/badge/DOWNLOAD-LATEST%20BUILD-2ea44f?style=for-the-badge&logo=github&logoColor=white" height="48" alt="Download"></a>
+<a href="https://github.com/DroopyDude/TWDSASMULTI/releases/tag/Latest"><img src="https://img.shields.io/badge/DOWNLOAD-LATEST%20BUILD-2ea44f?style=for-the-badge&logo=github&logoColor=white" height="48" alt="Download"></a>
 &nbsp;
 <a href="https://discord.gg/A5dEg4REcP"><img src="https://img.shields.io/badge/JOIN-THE%20DISCORD-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="48" alt="Discord"></a>
 &nbsp;
