@@ -47,7 +47,7 @@ text
 3. Click "Install" to install the Latest Version of the mod automatically.
 
 ### Files
-If you don't trust the Setup.exe file, you can install the latest mod files directly from [here.](https://github.com/DroopyDude/TWDSASMULTI/releases/tag/Latest) (DO NOT INSTALL THEM FROM ANYWHERE ELSE BESIDES HERE.)
+If you don't trust the TWDSASMULTI_Setup-V1.exe file, you can install the latest mod files directly from [here.](https://github.com/DroopyDude/TWDSASMULTI/releases/tag/Latest) (DO NOT INSTALL THEM FROM ANYWHERE ELSE BESIDES HERE.)
 1. Open "Instructions.txt" and find the directory of your game.
 2. ---
 
