@@ -41,12 +41,12 @@ text
 
 ## Installation
 
-### --> Setup.exe <--
-1. Download Setup.exe from [here.](https://github.com/DroopyDude/TWDSASMULTI/releases/tag/Setup) (DO NOT INSTALL IT FROM ANYWHERE ELSE BESIDES HERE.)
+### TWDSASMULTI_Setup-V1.exe
+1. Download TWDSASMULTI_Setup-V1.exe from [here.](https://github.com/DroopyDude/TWDSASMULTI/releases/tag/Setup) (DO NOT INSTALL IT FROM ANYWHERE ELSE BESIDES HERE.)
 2. Run Setup.exe and navigate through the pages, choosing your preferences.
 3. Click "Install" to install the Latest Version of the mod automatically.
 
-### --> File Method <--
+### Files
 If you don't trust the Setup.exe file, you can install the latest mod files directly from [here.](https://github.com/DroopyDude/TWDSASMULTI/releases/tag/Latest) (DO NOT INSTALL THEM FROM ANYWHERE ELSE BESIDES HERE.)
 1. Open "Instructions.txt" and find the directory of your game.
 2. ---
