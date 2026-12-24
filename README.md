@@ -48,7 +48,7 @@
 - Missions, enemies, people and conversations are shared
 - Everyone keeps their own backpack and items
 - Big story moments wait for the whole group, with a "Waiting for All Players to Arrive" sign
-- Those waiting spots are also checkpoints
+- Those waiting spots are also checkpoints, and you always respawn at the last checkpoint
 - Loading screens and the ending are shared
 
 ### Players
@@ -66,13 +66,12 @@
 - Player limit
 - Friendly fire
 - NPC avatars
-- Respawn at the skiff or at the last checkpoint
 
 ## Installation
 
 ### TWDSASMULTI_Setup-V1.exe
 1. Download TWDSASMULTI_Setup-V1.exe from [here.](https://github.com/DroopyDude/TWDSASMULTI/releases/tag/Setup) (DO NOT INSTALL IT FROM ANYWHERE ELSE BESIDES HERE.)
-2. Run Setup.exe and navigate through the pages, choosing your preferences.
+2. Run TWDSASMULTI_Setup-V1.exe and navigate through the pages, choosing your preferences.
 3. Click "Install" to install the Latest Version of the mod automatically.
 
 ### Files
