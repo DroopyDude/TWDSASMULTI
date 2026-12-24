@@ -39,9 +39,10 @@
 
 ### Playing Together
 - 2 to 5 players
+- Works with the Steam and Oculus (Meta) PC versions, and they can play together
 - Host a server and share the code. There are no ports to open.
 - Three server slots, each with its own multiplayer save
-- Your singleplayer saves are never changed
+- Playing multiplayer never changes your singleplayer saves
 - The host can kick and ban players
 
 ### The Story in Co-op
@@ -63,7 +64,7 @@
 - Play it alone or with friends
 
 ### New Things to Find
-- Craft The Chosen, Mama's knife, after you beat the game
+- Craft "I'm a Sinner", a brand new double-ended knife with its own model, after you beat the game
 - Find Mama's letter to unlock the recipe
 - Explore the Tower after the ending, using the elevator to visit the ground floor, second floor and penthouse
 - Missing caches, and the Hotel E'Claire door
@@ -117,7 +118,13 @@ If you don't trust the TWDSASMULTI_Setup-V1.exe file, you can install the latest
 ## FAQ
 
 **Does this work with Chapter 1?**<br>
-No. It only works with Chapter 2: Retribution on Steam.
+No. It only works with Chapter 2: Retribution on PC, from Steam or the Oculus (Meta) PC store.
+
+**Can Steam and Oculus players play together?**<br>
+Yes. Oculus support is new, so please report any problems you find.
+
+**Does it work on a Quest without a PC?**<br>
+No. It needs the PC version of the game.
 
 **Do I need a VR headset?**<br>
 Yes, this mod is made for PC VR.
@@ -126,7 +133,7 @@ Yes, this mod is made for PC VR.
 Yes. Every player needs the game and the same version of the mod.
 
 **Will it change my singleplayer saves?**<br>
-No. Multiplayer has its own saves.
+Playing multiplayer won't, it has its own saves. The extras, like the knife, also work in singleplayer, so those are saved there when you use them.
 
 **How many people can play?**<br>
 2 to 5 players.
@@ -148,3 +155,6 @@ In the [Discord](https://discord.gg/A5dEg4REcP). Say what happened, which missio
 
 **Is this an official mod?**<br>
 No. This is a free fan mod made by Droopy. It is not made or supported by Skydance or anyone else who owns The Walking Dead.
+
+**Is it open source?**<br>
+Yes. The code is here on GitHub under the GPL-3.0 licence.
