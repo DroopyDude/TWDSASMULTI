@@ -65,7 +65,7 @@
 ### New Things to Find
 - Craft The Chosen, Mama's knife, after you beat the game
 - Find Mama's letter to unlock the recipe
-- Explore the Tower after the ending, with a working elevator to every floor
+- Explore the Tower after the ending, using the elevator to visit the ground floor, second floor and penthouse
 - Missing caches, and the Hotel E'Claire door
 - Beggars and muggers
 
