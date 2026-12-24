@@ -38,7 +38,7 @@
 ## Features
 
 ### Playing Together
-- Made for 2 to 5 players
+- 2 to 5 players
 - Host a server and share the code. There are no ports to open.
 - Three server slots, each with its own multiplayer save
 - Your singleplayer saves are never changed
@@ -53,8 +53,23 @@
 
 ### Players
 - Pick a name and an avatar
-- See names and health above other players (you can turn names off)
+- See names, health and stamina above other players (you can turn off names, bars or both)
+- Wearable hats
+- Weapon slots on the skiff, shared with your group
 - If you die on a mission, you drop your backpack. Only you can pick it up again.
+
+### Trial Mode
+- The Trial, playable in Chapter 2
+- Play it alone or with friends
+
+### New Things to Find
+- Craft The Chosen, Mama's knife, after you beat the game
+- Find Mama's letter to unlock the recipe
+- Explore the Tower after the ending, with a working elevator to every floor
+- Missing caches, and the Hotel E'Claire door
+- Beggars and muggers
+
+Trial Mode and the extras also work in singleplayer.
 
 ### Voice Chat
 - Proximity voice: the closer you are, the louder you hear each other
@@ -114,7 +129,7 @@ Yes. Every player needs the game and the same version of the mod.
 No. Multiplayer has its own saves.
 
 **How many people can play?**<br>
-It is made for 2 to 5 players. So far it has only been tested with 2, so tell me how bigger groups go!
+2 to 5 players.
 
 **How do I update?**<br>
 The game tells you when your version is out of date. If you used Setup, press **Update**. If you used the files, press **Open GitHub** and copy the newest files over the old ones. Your multiplayer saves are kept.
