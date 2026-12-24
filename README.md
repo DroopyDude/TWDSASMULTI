@@ -1,139 +1,136 @@
-# TWDSASMULTI
+<div align="center">
 
-**Co-op multiplayer for The Walking Dead: Saints & Sinners – Chapter 2: Retribution (Steam, PC VR)**
+<img src="assets/Thumbnail.png" alt="TWD Saints & Sinners Multiplayer Mod" width="800">
 
-Play the Chapter 2 story with friends. One player hosts, everyone else joins with a server code.
+<br><br>
 
-Made by Droopy. [Join the Discord](https://discord.gg/A5dEg4REcP) for help, bug reports and updates.
+**Multiplayer Mod for "The Walking Dead: Saints and Sinners - Chapter 2 Retribution"**
+
+<br>
+
+<img src="https://img.shields.io/github/downloads/DroopyDude/TWDSASMULTI/total?style=for-the-badge&color=2ea44f" alt="Downloads">
+<img src="https://img.shields.io/github/stars/DroopyDude/TWDSASMULTI?style=for-the-badge&color=e3b341" alt="Stars">
+<img src="https://img.shields.io/github/last-commit/DroopyDude/TWDSASMULTI?style=for-the-badge" alt="Last commit">
+<img src="https://img.shields.io/badge/Platform-PCVR-blue?style=for-the-badge" alt="PCVR">
+<img src="https://img.shields.io/badge/Status-In%20Development-orange?style=for-the-badge" alt="Status">
+
+<br><br>
+
+<a href="https://github.com/DroopyDude/TWDSASMULTI/releases/tag/Latest"><img src="https://img.shields.io/badge/DOWNLOAD-LATEST%20BUILD-2ea44f?style=for-the-badge&logo=github&logoColor=white" height="48" alt="Download"></a>
+&nbsp;
+<a href="https://discord.gg/A5dEg4REcP"><img src="https://img.shields.io/badge/JOIN-THE%20DISCORD-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="48" alt="Discord"></a>
+&nbsp;
+<a href="https://www.reddit.com/user/DroopyDudeYouTube/"><img src="https://img.shields.io/badge/FOLLOW-ON%20REDDIT-FF4500?style=for-the-badge&logo=reddit&logoColor=white" height="48" alt="Reddit"></a>
+&nbsp;
+<a href="https://www.youtube.com/@DroopyDude"><img src="https://img.shields.io/badge/WATCH-ON%20YOUTUBE-FF0000?style=for-the-badge&logo=youtube&logoColor=white" height="48" alt="YouTube"></a>
+
+<br><br>
+
+<a href="#features">Features</a> •
+<a href="#installation">Installation</a> •
+<a href="#how-to-play-together">Multiplayer</a> •
+<a href="#faq">FAQ</a>
+
+</div>
 
 ---
 
 ## Features
 
-**Playing together**
+### Playing Together
 - Made for 2 to 5 players
 - Host a server and share the code. There are no ports to open.
 - Three server slots, each with its own multiplayer save
 - Your singleplayer saves are never changed
 - The host can kick and ban players
 
-**The story, in co-op**
+### The Story in Co-op
 - Missions, enemies, people and conversations are shared
 - Everyone keeps their own backpack and items
 - Big story moments wait for the whole group, with a "Waiting for All Players to Arrive" sign
 - Those waiting spots are also checkpoints
-- All players must be on the skiff to travel
 - Loading screens and the ending are shared
 
-**Players**
+### Players
 - Pick a name and an avatar
-- See names and health above other players. You can turn names off.
-- Fall in a mission and you drop your backpack. Only you can pick it up again.
-- Friendly fire can be turned on or off by the host
+- See names and health above other players (you can turn names off)
+- If you die on a mission, you drop your backpack. Only you can pick it up again.
 
-**Voice chat**
+### Voice Chat
 - Proximity voice: the closer you are, the louder you hear each other
 - Walkers can hear you talk
 - Open mic or push to talk
 - Use Droopy's Walkie to talk to everyone from far away
 
-**Server settings**
+### Server Settings
 - Player limit
 - Friendly fire
 - NPC avatars
 - Respawn at the skiff or at the last checkpoint
 
----
+## Installation
 
-## What you need
+### TWDSASMULTI_Setup-V1.exe
+1. Download TWDSASMULTI_Setup-V1.exe from [here.](https://github.com/DroopyDude/TWDSASMULTI/releases/tag/Setup) (DO NOT INSTALL IT FROM ANYWHERE ELSE BESIDES HERE.)
+2. Run Setup.exe and navigate through the pages, choosing your preferences.
+3. Click "Install" to install the Latest Version of the mod automatically.
 
-- The Walking Dead: Saints & Sinners – **Chapter 2: Retribution** on **Steam**
-- A PC VR headset
-- An internet connection
-- The **same mod version** for every player
-
-This mod does **not** work with Chapter 1.
-
----
-
-## Install
-
-### Setup (easiest)
-
-1. Close the game.
-2. Download `TWDSASMULTI_Setup-V1.exe` from [Releases](https://github.com/DroopyDude/TWDSASMULTI/releases).
-3. Run it and check that it found your Chapter 2 folder.
+### Files
+If you don't trust the TWDSASMULTI_Setup-V1.exe file, you can install the latest mod files directly from [here.](https://github.com/DroopyDude/TWDSASMULTI/releases/tag/Latest) (DO NOT INSTALL THEM FROM ANYWHERE ELSE BESIDES HERE.)
+1. Open "Instructions.txt" and find the directory of your game.
+2. Close the game.
+3. Copy the "TWD" folder from the zip into your game folder. Choose "Replace" if Windows asks.
 4. Start the game and choose **Multiplayer** on the main menu.
 
-### Zip (manual)
-
-1. Close the game.
-2. Download `TWDSASMULTI-V1.zip` from [Releases](https://github.com/DroopyDude/TWDSASMULTI/releases).
-3. In Steam, right-click the game > **Manage** > **Browse local files**.
-4. Copy the `TWD` folder from the zip into that folder.
-5. Start the game and choose **Multiplayer** on the main menu.
-
 ---
 
-## How to play
+## How to Play Together
 
-**Host:** open Multiplayer, pick a server slot and start it. Send the server code to your friends.
+### Hosting
+1. Choose **Multiplayer** on the main menu.
+2. Pick a server slot and start it.
+3. Send the server code to your friends.
 
-**Join:** open Multiplayer, type in the code and join.
+### Joining
+1. Choose **Multiplayer** on the main menu.
+2. Type in the server code and join.
 
-In the game, **tap the left menu button** for the multiplayer menu. **Hold it** for the normal pause menu.
+### In the Game
+- **Tap** the left menu button to open the multiplayer menu. **Hold** it to open the normal pause menu.
+- All players must be on the skiff to travel, and near the bed to sleep.
+- Only the host can choose where to travel, sleep until morning, and restart from a save.
 
-Only the host can choose where to travel, sleep to end the day, and restart from a save.
+## FAQ
 
----
+**Does this work with Chapter 1?**<br>
+No. It only works with Chapter 2: Retribution on Steam.
 
-## Update
+**Do I need a VR headset?**<br>
+Yes, this mod is made for PC VR.
 
-The game tells you when your version is out of date. Setup users can press **Update**. Zip users can press **Open GitHub**, download the newest zip and copy it over the old files.
+**Does everyone need the mod?**<br>
+Yes. Every player needs the game and the same version of the mod.
 
-Your multiplayer saves are kept.
+**Will it change my singleplayer saves?**<br>
+No. Multiplayer has its own saves.
 
----
+**How many people can play?**<br>
+It is made for 2 to 5 players. So far it has only been tested with 2, so tell me how bigger groups go!
 
-## Uninstall
+**How do I update?**<br>
+The game tells you when your version is out of date. If you used Setup, press **Update**. If you used the files, press **Open GitHub** and copy the newest files over the old ones. Your multiplayer saves are kept.
 
-**Setup:** uninstall TWDSASMULTI from Windows like any other app. It asks if you want to keep your multiplayer saves.
+**How do I uninstall it?**<br>
+If you used Setup, uninstall TWDSASMULTI in Windows like any other app. It asks if you want to keep your multiplayer saves. If you used the files, close the game and delete the four files listed in "instructions.txt".
 
-**Zip:** close the game and delete these files from the game folder:
+**Is there an anti-cheat?**<br>
+No. Only share your server code with people you trust.
 
-```
-TWD\Content\Paks\TWDMP_P.pak
-TWD\Binaries\Win64\XINPUT1_3.dll
-TWD\Binaries\Win64\EOSSDK-Win64-Shipping.dll
-TWD\Binaries\Win64\TWDMP_EOS.dat
-```
+**Can I use other mods with it?**<br>
+Other mods may cause problems. If something breaks, try again without them.
 
-Your multiplayer saves are in the `SaveGames` folders inside `%LOCALAPPDATA%\TWD`. Their names start with `TWDMP_`.
+**I found a bug. Where do I report it?**<br>
+In the [Discord](https://discord.gg/A5dEg4REcP). Say what happened, which mission you were on, how many players there were, and if you were the host.
 
----
-
-## Good to know
-
-- This is the first version, so expect some bugs.
-- Most testing was done with 2 players. Groups of 3 to 5 have not been tested yet.
-- There is no anti-cheat. Only share your server code with people you trust.
-- Other mods may cause problems. If something breaks, try again without them.
-
----
-
-## Found a bug?
-
-Tell me in the [Discord](https://discord.gg/A5dEg4REcP). Please include:
-
-- What happened, and what you were doing
-- Which mission or place you were in
-- How many players there were, and if you were the host
-- A screenshot or video if you have one
-
----
-
-## Credits
-
-Mod by **Droopy**. Subscribe on YouTube: **@DroopyDude**
-
-This is a free, unofficial fan mod. It is not made or supported by Skydance or anyone else who owns The Walking Dead. You need to own the game to play it.
+**Is this an official mod?**<br>
+No. This is a free fan mod made by Droopy. It is not made or supported by Skydance or anyone else who owns The Walking Dead.
