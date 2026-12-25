@@ -12,7 +12,7 @@
 <img src="https://img.shields.io/github/stars/DroopyDude/TWDSASMULTI?style=for-the-badge&color=e3b341" alt="Stars">
 <img src="https://img.shields.io/github/last-commit/DroopyDude/TWDSASMULTI?style=for-the-badge" alt="Last commit">
 <img src="https://img.shields.io/badge/Platform-PCVR-blue?style=for-the-badge" alt="PCVR">
-<img src="https://img.shields.io/badge/Status-In%20Development-orange?style=for-the-badge" alt="Status">
+<img src="https://img.shields.io/badge/Status-First%20Release-2ea44f?style=for-the-badge" alt="Status">
 
 <br><br>
 
@@ -35,10 +35,12 @@
 
 ---
 
+> **This is the first release, so expect some bugs.** Please report them in the [Discord](https://discord.gg/A5dEg4REcP).
+
 ## Features
 
 ### Playing Together
-- 2 to 5 players
+- 1 to 5 players
 - Works with the Steam and Oculus (Meta) PC versions, and they can play together
 - Host a server and share the code. There are no ports to open.
 - Three server slots, each with its own multiplayer save
@@ -48,35 +50,55 @@
 ### The Story in Co-op
 - Missions, enemies, people and conversations are shared
 - Everyone keeps their own backpack and items
+- Weapons and items in your hands come with you when you switch maps. If you let go during the loading screen, they drop by your feet.
+- Crafting resources are shared between the group
 - Big story moments wait for the whole group, with a "Waiting for All Players to Arrive" sign
 - Those waiting spots are also checkpoints, and you always respawn at the last checkpoint
 - Loading screens and the ending are shared
 
 ### Players
 - Pick a name and an avatar
-- See names, health and stamina above other players (you can turn off names, bars or both)
+- See names, health and stamina above other players, even through walls
+- If you don't pick an avatar, you get the Tourist: a man or a woman, depending on the arms you choose
 - Wearable hats
 - Weapon slots on the skiff, shared with your group
 - If you die on a mission, you drop your backpack. Only you can pick it up again.
 
 ### Trial Mode
 - The Trial, playable in Chapter 2
+- Players can leave the multiplayer Trial and come back with their weapons, ammo and coins, as long as the host is still in it
 - Play it alone or with friends
+- Everyone has their own Bitecoins, shown in yellow under their name
+- You earn coins for your own kills, plus a bonus for landing headshots
 
 ### New Things to Find
 - Craft "I'm a Sinner", a brand new double-ended knife with its own model, after you beat the game
 - Find Mama's letter to unlock the recipe
 - Explore the Tower after the ending, using the elevator to visit the ground floor, second floor and penthouse
-- Missing caches, and the Hotel E'Claire door
+- Missing caches in Old Town and Hotel E'Claire
 - Beggars and muggers
 
 Trial Mode and the extras also work in singleplayer.
+
+### Game Bug Fixes
+- Patricia no longer gets stuck if you already have the scissors
+- The medical cache in Rampart is no longer inside a tent
+- Echo stays on his chair when you first meet him
+- Father Carter can hear you from further away
+- Enemies can't outrun you when you have a chainsaw
+- The grenade launcher has a real grenade shell
+- Bolt cutters can't be scrapped
+- Louisiana Kiss gloves wear out faster, and Sap Gloves last longer
+- Herbal poultice heals 60%
+
+These fixes also work in singleplayer.
 
 ### Voice Chat
 - Proximity voice: the closer you are, the louder you hear each other
 - Walkers can hear you talk
 - Open mic or push to talk
 - Use Droopy's Walkie to talk to everyone from far away
+- A small speaker icon in the bottom right shows if your microphone is muted, silent, quiet, medium or loud
 
 ### Server Settings
 - Player limit
@@ -86,9 +108,9 @@ Trial Mode and the extras also work in singleplayer.
 ## Installation
 
 ### TWDSASMULTI_Setup-V1.exe
-1. Download TWDSASMULTI_Setup-V1.exe from [here.](https://github.com/DroopyDude/TWDSASMULTI/releases/tag/Setup) (DO NOT INSTALL IT FROM ANYWHERE ELSE BESIDES HERE.)
-2. Run TWDSASMULTI_Setup-V1.exe and navigate through the pages, choosing your preferences.
-3. Click "Install" to install the Latest Version of the mod automatically.
+1. Download the Setup zip from [here.](https://github.com/DroopyDude/TWDSASMULTI/releases/tag/Setup) (DO NOT INSTALL IT FROM ANYWHERE ELSE BESIDES HERE.)
+2. Open the zip and run TWDSASMULTI_Setup-V1.exe. Windows may show a warning because the mod is new. Click "More info", then "Run anyway".
+3. Go through the pages and click "Install". It downloads the Latest Version of the mod automatically.
 
 ### Files
 If you don't trust the TWDSASMULTI_Setup-V1.exe file, you can install the latest mod files directly from [here.](https://github.com/DroopyDude/TWDSASMULTI/releases/tag/Latest) (DO NOT INSTALL THEM FROM ANYWHERE ELSE BESIDES HERE.)
@@ -136,13 +158,13 @@ Yes. Every player needs the game and the same version of the mod.
 Playing multiplayer won't, it has its own saves. The extras, like the knife, also work in singleplayer, so those are saved there when you use them.
 
 **How many people can play?**<br>
-2 to 5 players.
+1 to 5 players. You can start a server and play on your own, and friends can join later.
 
 **How do I update?**<br>
-The game tells you when your version is out of date. If you used Setup, press **Update**. If you used the files, press **Open GitHub** and copy the newest files over the old ones. Your multiplayer saves are kept.
+A message pops up when you start the game and your version is out of date. In VR, it shows on your desktop, and the main menu shows the new version number too. If you used Setup, press **Update**. If you used the files, press **Open GitHub** and copy the newest files over the old ones. Your multiplayer saves are kept.
 
 **How do I uninstall it?**<br>
-If you used Setup, uninstall TWDSASMULTI in Windows like any other app. It asks if you want to keep your multiplayer saves. If you used the files, close the game and delete the four files listed in "instructions.txt".
+If you used Setup, uninstall TWDSASMULTI in Windows like any other app. It asks if you want to keep your multiplayer saves. If you used the files, close the game and delete the four files listed in "Instructions.txt".
 
 **Is there an anti-cheat?**<br>
 No. Only share your server code with people you trust.
@@ -157,4 +179,14 @@ In the [Discord](https://discord.gg/A5dEg4REcP). Say what happened, which missio
 No. This is a free fan mod made by Droopy. It is not made or supported by Skydance or anyone else who owns The Walking Dead.
 
 **Is it open source?**<br>
-Yes. The code is here on GitHub under the GPL-3.0 licence.
+Yes. The code is here on GitHub under the GPL-3.0 license.
+
+## License
+
+TWDSASMULTI is open source under [GPL-3.0](LICENSE). You're free to use it, learn from it, sample the code and build your own mods from it. If you share your version, keep it open source under the same license and keep the original copyright notice.
+
+As an extra permission, you may combine this mod with The Walking Dead: Saints & Sinners - Chapter 2: Retribution and the Epic Online Services SDK, and share the result.
+
+The license only covers this mod. The game belongs to its owners, and the Epic Online Services SDK belongs to Epic Games.
+
+Copyright (C) 2026 Droopy
