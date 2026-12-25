@@ -50,7 +50,6 @@
 ### The Story in Co-op
 - Missions, enemies, people and conversations are shared
 - Everyone keeps their own backpack and items
-- Weapons and items in your hands come with you when you switch maps. If you let go during the loading screen, they drop by your feet.
 - Crafting resources are shared between the group
 - Big story moments wait for the whole group, with a "Waiting for All Players to Arrive" sign
 - Those waiting spots are also checkpoints, and you always respawn at the last checkpoint
@@ -61,7 +60,6 @@
 - See names, health and stamina above other players, even through walls
 - If you don't pick an avatar, you get the Tourist: a man or a woman, depending on the arms you choose
 - Wearable hats
-- Weapon slots on the skiff, shared with your group
 - If you die on a mission, you drop your backpack. Only you can pick it up again.
 
 ### Trial Mode
@@ -71,6 +69,10 @@
 - Everyone has their own Bitecoins, shown in yellow under their name
 - You earn coins for your own kills, plus a bonus for landing headshots
 
+### Skiff and Items
+- The skiff has 2 places for big weapons (big guns and two-handed melee weapons) and 2 for any other item. Put something down on the skiff and it travels with you. Anyone in the group can take it.
+- Weapons and items in your hands come with you when you switch maps. If you let go during the loading screen, they drop by your feet.
+
 ### New Things to Find
 - Craft "I'm a Sinner", a brand new double-ended knife with its own model, after you beat the game
 - Find Mama's letter to unlock the recipe
@@ -78,7 +80,7 @@
 - Missing caches in Old Town and Hotel E'Claire
 - Beggars and muggers
 
-Trial Mode and the extras also work in singleplayer.
+Trial Mode, the skiff places and the extras also work in singleplayer.
 
 ### Game Bug Fixes
 - Patricia no longer gets stuck if you already have the scissors
