@@ -93,6 +93,8 @@ Trial Mode, the skiff places and the extras also work in singleplayer.
 - Bolt cutters can't be scrapped
 - Louisiana Kiss gloves wear out faster, and Sap Gloves last longer
 - Herbal poultice heals 60%
+- The lever action rifle no longer jams forever. Before, a jam locked the lever and saving or restarting the game didn't help. Now you pull the lever to clear the jam, like you would expect. Rifles that are already stuck in your save work again too.
+- The Tower is open after the ending. The big metal door at the entrance no longer blocks the way in.
 
 These fixes also work in singleplayer.
 

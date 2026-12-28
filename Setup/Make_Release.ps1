@@ -1,6 +1,6 @@
 # TWDSASMULTI Source Code. If you wish to sample or use this code in general, you must abide by the GPL-3.0 License rules stated on the provided License.txt, which can be found on the TWDSASMULTI Github page.
 
-param([string]$Out = (Join-Path $env:USERPROFILE "Downloads\TWDSASMULTI"), [string]$Version = "1.0.0")
+param([string]$Out = (Join-Path $env:USERPROFILE "Downloads\TWDSASMULTI"), [string]$Version = "1.0.1")
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $tar = Join-Path $env:SystemRoot "System32\tar.exe"
