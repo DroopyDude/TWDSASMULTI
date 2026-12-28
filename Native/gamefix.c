@@ -1,0 +1,642 @@
+// TWDSASMULTI Source Code. If you wish to sample or use this code in general, you must abide by the GPL-3.0 License rules stated on the provided License.txt, which can be found on the TWDSASMULTI Github page.
+
+static uint8_t* gx_next(int* i, CxF* f)
+{
+    uint8_t** ch = *(uint8_t***)(g_base + 0x69D5090);
+    int nn = *(int32_t*)(g_base + 0x69D50A4);
+    for (int k = cx_at(f, *i); k < nn; k = cx_at(f, k + 1))
+    {
+        uint8_t* q = ch[k >> 16];
+        uint8_t* o = q ? *(uint8_t**)(q + (size_t)(k & 0xFFFF) * 0x18) : NULL;
+        if (!o || !obj_live(o) || !f || !cx_fits(f, o))
+            continue;
+        *i = k + 1;
+        return o;
+    }
+    *i = nn;
+    return NULL;
+}
+
+static int gx_count(uint8_t* p, const char* cls)
+{
+    uint8_t* c = de_load(cls);
+    uint8_t* f = p ? de_find("GetInventoryOfType", "SDIInventoryHolderInterface") : NULL;
+    if (!c || !f)
+        return 0;
+    uint8_t q[128] = {0};
+    int a = ob_parm(f, "InvClass"), r = ob_parm(f, "ReturnValue");
+    if (a < 0)
+        a = 0;
+    if (r < 0)
+        return 0;
+    memcpy(q + a, &c, 8);
+    o_PE(p, f, q);
+    return *(int32_t*)(q + r);
+}
+
+static void gx_patricia(uint8_t* me)
+{
+    static uint8_t* done;
+    if (g_client)
+        return;
+    int i = 0;
+    uint8_t* n = gx_next(&i, CX("BP_ExileOrder_NPC_Patricia_TM2_C", 0));
+    if (!n || actor_world(n) != actor_world(me) || n == done)
+        return;
+    uint8_t* l[8];
+    int k = cb_players(me, l), near2 = 0, have = 0;
+    if (k < 1)
+    {
+        l[0] = me;
+        k = 1;
+    }
+    for (int j = 0; j < k; j++)
+        if (tk_near(l[j], n, 900))
+            near2 = 1;
+    if (!near2)
+        return;
+    for (int j = 0; j < k; j++)
+    {
+        int c = gx_count(l[j], "/Game/DLC2/Blueprints/Interactables/Props/TowerMission2/BP_T2_Mission_Scissors.BP_T2_Mission_Scissors_C");
+        if (c > have)
+            have = c;
+    }
+    if (have < 5)
+        return;
+    uint8_t* gi = de_alive_of("TWDGameInstance");
+    uint64_t r[4] = {0};
+    if (!gi || !de_call(gi, "GetGameProgression", r) || !r[0])
+        return;
+    uint8_t* gp = (uint8_t*)r[0];
+    r[0] = 0;
+    if (!de_call(gp, "GetCurrentLevelExileOrderEvent", r) || !r[0])
+        return;
+    uint8_t* ev = (uint8_t*)r[0];
+    uint8_t z[64] = {0};
+    de_call(ev, "IsAssigned", z);
+    if (z[0])
+    {
+        done = n;
+        return;
+    }
+    memset(z, 0, 64);
+    uint8_t* f = de_method(n, "GrantOrderInJournal");
+    if (!f)
+        return;
+    uint8_t q[256] = {0};
+    o_PE(n, f, q);
+    done = n;
+}
+
+static void gx_carter(uint8_t* me)
+{
+    static struct
+    {
+        uint8_t* o;
+        float in, out;
+        int shut;
+    } k[8];
+
+    static int kn;
+    int i = 0;
+    uint8_t* o;
+    char a[80], b[80];
+    int shut = st_closed();
+    while ((o = gx_next(&i, CX("TWDCharacter", 1))))
+    {
+        if (actor_world(o) != actor_world(me))
+            continue;
+        cb_name(o, a);
+        cb_name(*(uint8_t**)(o + 0x10), b);
+        if ((!strstr(a, "Carter") && !strstr(b, "Carter")) || strstr(a, "Guard"))
+            continue;
+        int s = -1;
+        for (int j = 0; j < 8; j++)
+            if (k[j].o == o)
+                s = j;
+        if (s < 0)
+        {
+            float p[8] = {0}, q[8] = {0};
+            if (!de_call(o, "GetDialogueRange", p) || p[0] < 1)
+                continue;
+            de_call(o, "GetDialogueExitRange", q);
+            s = kn++ & 7;
+            k[s].o = o;
+            k[s].in = p[0] < 250 ? 250 : p[0];
+            k[s].out = 700;
+            const char* const vn[2] = {"DialogueRangeVolume", "DialogueExitRangeVolume"};
+            for (int v = 0; v < 2 && strstr(a, "Prelude"); v++)
+            {
+                int vo = cb_prop(o, vn[v]);
+                if (vo && *(uint8_t**)(o + vo))
+                {
+                    *(uint8_t**)(o + vo) = NULL;
+                }
+            }
+            k[s].shut = -1;
+        }
+        if (k[s].shut == shut)
+            continue;
+        k[s].shut = shut;
+        float x[8] = {shut ? 1 : k[s].in}, y[8] = {shut ? 2 : k[s].out}, z[8] = {0};
+        de_call(o, "SetDialogueRange", x);
+        de_call(o, "SetDialogueExitRange", y);
+        de_call(o, "GetDialogueExitRange", z);
+    }
+}
+
+static void gx_hands(uint8_t* me)
+{
+    static int at;
+    int i = 0;
+    uint8_t* o;
+    while ((o = gx_next(&i, CX("TWDPlayerHand", 1))))
+    {
+        if (!obj_alive(o) || actor_world(o) != actor_world(me))
+            continue;
+        if (!at)
+        {
+            at = cb_prop(o, "EquippedHandWeapon");
+            if (!at)
+            {
+                at = -1;
+            }
+        }
+        if (at < 0)
+            return;
+        uint8_t* g = *(uint8_t**)(o + at);
+        if (!g)
+            continue;
+        if (IsBadReadPtr(g, 0x40) || !obj_live(g) || !obj_alive(g))
+        {
+            *(uint8_t**)(o + at) = NULL;
+        }
+    }
+}
+
+static void gx_numbers(void)
+{
+    int i = 0;
+    uint8_t* o;
+    static int hp;
+    while ((o = gx_next(&i, CX("BP_Food_FirstAidKit_C", 0))))
+    {
+        if (!hp)
+            hp = cb_prop(o, "HealPercent");
+        if (!hp)
+            return;
+        float* h = (float*)(o + hp);
+        if (*h == 1.f)
+        {
+            *h = .6f;
+        }
+    }
+}
+
+static void gx_swap(uint8_t* o, const char* name, float was, float now)
+{
+    int a = cb_prop(o, name);
+    if (!a)
+        return;
+    for (int k = 0; k < 12; k += 4)
+    {
+        float* v = (float*)(o + a + k);
+        if (*v > was - .01f && *v < was + .01f)
+        {
+            *v = now;
+            static int said;
+            char n[80];
+            if (said++ < 10)
+                cb_name(o, n);
+            return;
+        }
+    }
+}
+
+static void gx_gloves(void)
+{
+    int i = 0;
+    uint8_t* o;
+    char a[80];
+    while ((o = gx_next(&i, CX("BP_SapGlove_C", 1))))
+    {
+        cb_name(*(uint8_t**)(o + 0x10), a);
+        int worn = !strncmp(a, "BP_CrappySapGlove", 17);
+        if (!worn && strncmp(a, "BP_SapGloveRight", 16) && strncmp(a, "BP_SapGloveLeft", 15))
+            continue;
+        gx_swap(o, "WeaponHitDurabilityCost", worn ? 7.f : 2.5f, worn ? 5.f : 3.5f);
+        gx_swap(o, "WeaponHitStaminaCost", worn ? 8.f : 3.3f, worn ? 6.f : 4.5f);
+    }
+}
+
+static void gx_bound(uint8_t* c, float* lo, float* hi)
+{
+    uint8_t* f = de_method(c, "GetLocalBounds");
+    uint8_t p[64] = {0};
+    memset(lo, 0, 12);
+    memset(hi, 0, 12);
+    if (!f)
+        return;
+    o_PE(c, f, p);
+    memcpy(lo, p + ob_at(f, "Min"), 12);
+    memcpy(hi, p + ob_at(f, "Max"), 12);
+}
+
+static void gx_shells(void)
+{
+    int i = 0;
+    if (!gx_next(&i, CX("BP_GrenadeLauncher", 2)))
+        return;
+    static uint8_t *old, *mesh;
+    static int bad;
+    if (bad > 2)
+        return;
+    if (!mesh || !obj_live(mesh))
+        mesh = de_load_asset("/Game/TWDMP/Shell/SM_MPShell.SM_MPShell");
+    if (!old || !obj_live(old))
+        old = de_load_asset("/Game/ZZZLegacy/IBFPSStarterPack/Meshes/Ammo/SM_ammo_12ga.SM_ammo_12ga");
+    if (!mesh || !old)
+    {
+        bad++;
+        return;
+    }
+    i = 0;
+    uint8_t* o;
+    char a[80];
+    while ((o = gx_next(&i, CX("StaticMeshComponent", 1))))
+    {
+        if (!cb_is(o, "StaticMeshComponent") || de_member(o, "StaticMesh") != old)
+            continue;
+        uint8_t* u = *(uint8_t**)(o + 0x20);
+        if (!u || strncmp(cb_name(*(uint8_t**)(u + 0x10), a), "BP_GrenadeLauncher", 18))
+            continue;
+        char n[80];
+        int def = !strncmp(cb_name(u, n), "Default__", 9);
+        int sc = cb_prop(o, "RelativeScale3D");
+        if (!sc || def)
+            continue;
+        float l0[3], h0[3], l1[3], h1[3], s0[3];
+        memcpy(s0, o + sc, 12);
+        gx_bound(o, l0, h0);
+        uint8_t p[128] = {0};
+        memcpy(p, &mesh, 8);
+        de_call(o, "SetStaticMesh", p);
+        gx_bound(o, l1, h1);
+        int ax = 0;
+        float w0[3], w1[3];
+        for (int k = 0; k < 3; k++)
+        {
+            w0[k] = (h0[k] - l0[k]) * s0[k];
+            w1[k] = h1[k] - l1[k];
+            if (w0[k] > w0[ax])
+                ax = k;
+        }
+        float d0 = w0[(ax + 1) % 3], k1 = w1[0] > .1f ? d0 / w1[0] : 1;
+        if (k1 * w1[2] > w0[ax] * 1.05f && w1[2] > .1f)
+            k1 = w0[ax] * 1.05f / w1[2];
+        uint8_t* m = arm_paint(o, "Shell");
+        if (m)
+        {
+            uint8_t q[64] = {0};
+            uint8_t* f = de_method(o, "SetMaterial");
+            if (f)
+            {
+                memcpy(q + ob_at(f, "Material"), &m, 8);
+                o_PE(o, f, q);
+            }
+        }
+        float s1[4] = {k1, k1, k1};
+        memset(p, 0, 128);
+        memcpy(p, s1, 12);
+        de_call(o, "SetRelativeScale3D", p);
+    }
+}
+
+static void gx_flee(uint8_t* me)
+{
+    static struct
+    {
+        uint8_t* c;
+        float run, dash;
+    } k[32];
+
+    static int r, d, sp;
+    static DWORD t;
+    DWORD now = GetTickCount();
+    if (g_client || now - t < 1200)
+        return;
+    t = now;
+    int i = 0;
+    uint8_t* o;
+    uint8_t* l[8];
+    int n = cb_players(me, l);
+    if (n < 1)
+    {
+        l[0] = me;
+        n = 1;
+    }
+    uint8_t* who = NULL;
+    while ((o = gx_next(&i, CX("TWDWeaponChainsaw", 1))))
+    {
+        if (actor_world(o) != actor_world(me))
+            continue;
+        for (int j = 0; j < n; j++)
+            if (tk_near(l[j], o, 170))
+                who = l[j];
+    }
+    float cap = 0;
+    if (who)
+    {
+        uint8_t* m = de_member(who, "CharacterMovement");
+        if (!m)
+            return;
+        if (!sp)
+            sp = cb_prop(m, "MaxSprintSpeed");
+        if (sp)
+            cap = *(float*)(m + sp) * .9f;
+        static uint8_t* told;
+        if (told != who)
+        {
+            told = who;
+        }
+        if (cap < 200)
+            return;
+    }
+    i = 0;
+    while ((o = gx_next(&i, CX("BP_TWD_EnemySurvivor_C", 1))))
+    {
+        if (actor_world(o) != actor_world(me))
+            continue;
+        uint8_t* m = de_member(o, "CharacterMovement");
+        if (!m)
+            continue;
+        if (!r)
+        {
+            r = cb_prop(m, "MaxRunSpeed");
+            d = cb_prop(m, "MaxDashSpeed");
+            if (!r || !d)
+                return;
+        }
+        int s = -1, e = -1;
+        for (int j = 0; j < 32; j++)
+        {
+            if (k[j].c == o)
+                s = j;
+            else if (!k[j].c || !obj_live(k[j].c))
+                e = j;
+        }
+        int on = who && tk_near(who, o, 1800);
+        if (on)
+        {
+            uint8_t z[8] = {0};
+            de_call(o, "ShouldRunFromChainsaws", z);
+            on = z[0];
+        }
+        if (on && s < 0 && e >= 0)
+        {
+            k[e].c = o;
+            k[e].run = *(float*)(m + r);
+            k[e].dash = *(float*)(m + d);
+            if (k[e].run > cap)
+                *(float*)(m + r) = cap;
+            if (k[e].dash > cap)
+                *(float*)(m + d) = cap;
+        }
+        if (!on && s >= 0)
+        {
+            *(float*)(m + r) = k[s].run;
+            *(float*)(m + d) = k[s].dash;
+            k[s].c = NULL;
+        }
+    }
+}
+
+static int gx_move(uint8_t* o, const float* to)
+{
+    uint8_t* r = de_member(o, "RootComponent");
+    if (r)
+    {
+        uint8_t m[16] = {0};
+        m[0] = 2;
+        de_call(r, "SetMobility", m);
+    }
+    int i = 0;
+    uint8_t* c;
+    while ((c = gx_next(&i, CX("StaticMeshComponent", 1))))
+        if (*(uint8_t**)(c + 0x20) == o)
+        {
+            uint8_t m[16] = {0};
+            m[0] = 2;
+            de_call(c, "SetMobility", m);
+        }
+    uint8_t* f = de_method(o, "K2_SetActorLocation");
+    if (!f)
+        return 0;
+    uint8_t p[512] = {0};
+    memcpy(p, to, 12);
+    p[ob_at(f, "bTeleport")] = 1;
+    o_PE(o, f, p);
+    float* z = wa_loc(o);
+    return z && fabsf(z[0] - to[0]) < 3 && fabsf(z[1] - to[1]) < 3;
+}
+
+static void gx_tent(uint8_t* me)
+{
+    static uint8_t* done;
+    char a[80];
+    if (done == actor_world(me) || !strstr(cb_name(actor_world(me), a), "BY_School1"))
+        return;
+    int i = 0;
+    uint8_t* o;
+    const float at[3] = {1110.7f, 1280.2f, 101.7f}, to[3] = {880, 1060, 2};
+    while ((o = gx_next(&i, CX("BP_LootCache", 2))))
+    {
+        float* z = wa_loc(o);
+        if (!z || !cb_is(o, "Actor") || actor_world(o) != actor_world(me) || fabsf(z[0] - at[0]) > 40 || fabsf(z[1] - at[1]) > 40)
+            continue;
+        static uint8_t* first;
+        static DWORD since;
+        if (first != o)
+        {
+            first = o;
+            since = GetTickCount();
+            return;
+        }
+        if (GetTickCount() - since < 4000)
+            return;
+        float d[3];
+        for (int k = 0; k < 3; k++)
+            d[k] = to[k] - z[k];
+        int ok = gx_move(o, to), n = 0;
+        int j = 0;
+        uint8_t* h;
+        if (!g_client)
+            while ((h = gx_next(&j, CX("SDIInventoryActor", 1))))
+            {
+                float* q = wa_loc(h);
+                if (!q || actor_world(h) != actor_world(me) || fabsf(q[0] - at[0]) > 110 || fabsf(q[1] - at[1]) > 110 ||
+                    fabsf(q[2] - at[2]) > 200)
+                    continue;
+                float w[3] = {q[0] + d[0], q[1] + d[1], q[2] + d[2] + 3};
+                n += gx_move(h, w);
+            }
+        done = actor_world(me);
+        return;
+    }
+}
+
+static void gx_echo(uint8_t* me)
+{
+    static uint8_t* lv;
+    static DWORD t, since;
+    static int again;
+    static uint8_t* sat;
+    DWORD now = GetTickCount();
+    if (now - t < 400)
+        return;
+    t = now;
+    char a[80];
+    if (!strstr(cb_name(actor_world(me), a), "Hub"))
+        return;
+    if (!lv || !obj_live(lv) || actor_world(lv) != actor_world(me))
+    {
+        lv = NULL;
+        int i = 0;
+        uint8_t* o;
+        while ((o = gx_next(&i, CX("CH2_Hub_Dissidents_C", 0))))
+            if (actor_world(o) == actor_world(me))
+                lv = o;
+        since = 0;
+        again = 0;
+        if (!lv)
+            return;
+    }
+    uint8_t *e = de_member(lv, "DLC2_NPC_Echo_ExecuteUbergraph_CH2_Hub_Dissidents_RefProperty"),
+            *c = de_member(lv, "DLC2_EchoChair_ExecuteUbergraph_CH2_Hub_Dissidents_RefProperty");
+    if (!e || !c || !obj_alive(e) || !obj_alive(c) || tg_dead(e))
+        return;
+    if (sat != e)
+    {
+        sat = e;
+        since = 0;
+        again = 0;
+    }
+    const float at[3] = {5700.7f, -20139.3f, -637.f};
+    float *z = wa_loc(e), *q = wa_loc(c);
+    if (!z || !q || fabsf(q[0] - 5700.6f) > 6 || fabsf(q[1] + 20144.5f) > 6)
+    {
+        since = 0;
+        return;
+    }
+    if (!since)
+    {
+        since = now;
+        return;
+    }
+    if (now - since < 1500)
+        return;
+    float dx = z[0] - at[0], dy = z[1] - at[1], dz = z[2] - at[2], d = sqrtf(dx * dx + dy * dy + dz * dz);
+    uint8_t* m = de_member(e, "Mesh");
+    uint64_t r[4] = {0};
+    uint8_t* an = m && de_call(m, "GetAnimInstance", r) ? (uint8_t*)r[0] : NULL;
+    uint8_t* dt = an ? de_member(an, "BP_DataTableOfAnimationSetDataTables") : NULL;
+    char b[80] = "-";
+    if (dt)
+        cb_name(dt, b);
+    int pose = !strcmp(b, "DT_Echo_Visit1_AnimationSets");
+    if (!pose && again < 4 && d < 700)
+    {
+        again++;
+        since = now;
+        uint8_t w[64] = {0};
+        de_call(lv, "EchoPlacesVisit1A", w);
+        return;
+    }
+    if (d > 4 && d < 110)
+    {
+        uint8_t* f = de_method(e, "K2_SetActorLocationAndRotation");
+        if (!f)
+            return;
+        uint8_t p[512] = {0};
+        memcpy(p + ob_at(f, "NewLocation"), at, 12);
+        float rot[3] = {0, -225, 0};
+        memcpy(p + ob_at(f, "NewRotation"), rot, 12);
+        p[ob_at(f, "bTeleport")] = 1;
+        o_PE(e, f, p);
+    }
+}
+
+static uint8_t* gd_c[8];
+static uint8_t (*o_GdSees)(uint8_t*);
+
+static uint8_t h_GdSees(uint8_t* brain)
+{
+    for (int i = 0; i < 8; i++)
+        if (gd_c[i] && gd_c[i] == brain)
+            return 0;
+    return o_GdSees(brain);
+}
+
+static void gx_guards(uint8_t* me)
+{
+    int n = 0, i = 0;
+    uint8_t* o;
+    char a[80];
+    uint8_t* k[8] = {0};
+    while (n < 8 && (o = gx_next(&i, CX("BP_TWD_EnemySurvivor_C", 1))))
+    {
+        if (actor_world(o) != actor_world(me) || strncmp(cb_name(o, a), "Prelude_Fr_Carter_Guard", 23))
+            continue;
+        uint8_t* c = de_member(o, "Controller");
+        if (c && obj_alive(c))
+            k[n++] = c;
+    }
+    static int was;
+    memcpy(gd_c, k, sizeof k);
+    if (n != was)
+    {
+        was = n;
+    }
+}
+
+static void gd_hooks(void)
+{
+    static const uint8_t p[20] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x50, 0x44, 0x8B, 0x81, 0xD0,
+                                  0x09, 0x00, 0x00, 0x48, 0x8B, 0x91, 0xC8, 0x09, 0x00, 0x00};
+    hook_fn("GuardSees", 0x1EEDFF0, p, sizeof p, (void*)h_GdSees, (void**)&o_GdSees);
+}
+
+static void gx_tick(void)
+{
+    static DWORD t;
+    static int k;
+    DWORD now = GetTickCount();
+    if (now - t < 300 || !cb_names)
+        return;
+    t = now;
+    uint8_t* me = gu_pawn();
+    if (!me)
+        return;
+    k = (k + 1) % 9;
+    if (k == 0)
+        gx_patricia(me);
+    else if (k == 6)
+        gx_tent(me);
+    else if (k == 1)
+    {
+        gx_carter(me);
+        gx_guards(me);
+    }
+    else if (k == 7)
+        gx_echo(me);
+    else if (k == 2)
+        gx_hands(me);
+    else if (k == 8)
+        gx_flee(me);
+    else if (k == 3)
+        gx_numbers();
+    else if (k == 4)
+        gx_gloves();
+    else
+        gx_shells();
+}

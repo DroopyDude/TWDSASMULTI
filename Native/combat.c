@@ -1,0 +1,475 @@
+// TWDSASMULTI Source Code. If you wish to sample or use this code in general, you must abide by the GPL-3.0 License rules stated on the provided License.txt, which can be found on the TWDSASMULTI Github page.
+
+typedef void (*fnPE)(void*, void*, void*);
+static fnPE o_PE;
+
+static struct
+{
+    uint8_t* pawn;
+    DWORD t;
+    int step;
+} g_fallen[8];
+
+static uint8_t** cb_names;
+
+static void cb_find_names(void)
+{
+    static int done;
+    if (done)
+        return;
+    done = 1;
+    IMAGE_DOS_HEADER* d = (IMAGE_DOS_HEADER*)g_base;
+    IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)(g_base + d->e_lfanew);
+    IMAGE_SECTION_HEADER* sh = IMAGE_FIRST_SECTION(nt);
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, sh++)
+    {
+        if (!(sh->Characteristics & IMAGE_SCN_MEM_WRITE))
+            continue;
+        uint8_t* a = g_base + sh->VirtualAddress;
+        uint8_t* e = a + sh->Misc.VirtualSize - 0x20;
+        for (; a < e; a += 8)
+        {
+            uint32_t blk = *(uint32_t*)(a + 8), cur = *(uint32_t*)(a + 12);
+            uint8_t* b0 = *(uint8_t**)(a + 16);
+            if (!blk || blk >= 8192 || cur > 0x20000 || (uintptr_t)b0 < 0x10000 || ((uintptr_t)b0 & 0xFFFF) || (uintptr_t)b0 >> 47)
+                continue;
+            if (IsBadReadPtr(b0, 32) || memcmp(b0 + 2, "None", 4) || memcmp(b0 + 8, "ByteProperty", 12))
+                continue;
+            cb_names = (uint8_t**)(a + 16);
+            return;
+        }
+    }
+}
+
+static const char* cb_name(uint8_t* obj, char* out)
+{
+    out[0] = 0;
+    if (!cb_names || !obj)
+        return out;
+    uint32_t ix = *(uint32_t*)(obj + 0x18), bl = ix >> 16;
+    if (bl >= 8192 || !cb_names[bl])
+        return out;
+    uint8_t* e = cb_names[bl] + (ix & 0xFFFF) * 2;
+    int l = *(uint16_t*)e >> 6;
+    if ((e[0] & 1) || l > 79)
+        return out;
+    memcpy(out, e + 2, l);
+    out[l] = 0;
+    return out;
+}
+
+static void cb_find_once(void)
+{
+    if (!cb_names)
+        cb_find_names();
+}
+
+static int cb_is(uint8_t* obj, const char* cls)
+{
+    char nm[80];
+    uint8_t* c = obj ? *(uint8_t**)(obj + 0x10) : NULL;
+    for (int i = 0; c && i < 40; i++, c = *(uint8_t**)(c + 0x40))
+        if (!_stricmp(cb_name(c, nm), cls))
+            return 1;
+    return 0;
+}
+
+static int cb_prop(uint8_t* obj, const char* name);
+
+static int cb_players(uint8_t* any, uint8_t** out)
+{
+    uint8_t* w = obj_alive(any) ? actor_world(any) : NULL;
+    if (!w || !obj_alive(w))
+        return 0;
+    uint8_t* gs = *(uint8_t**)(w + 0x120);
+    if (!gs || !obj_alive(gs))
+        return 0;
+    uint8_t** a = *(uint8_t***)(gs + 0x278);
+    int n = *(int32_t*)(gs + 0x280), k = 0;
+    if ((uintptr_t)a < 0x10000 || n < 1 || n > 16 || IsBadReadPtr(a, (size_t)n * 8))
+        return 0;
+    for (int i = 0; i < n && k < 8; i++)
+        if ((uintptr_t)a[i] > 0x10000 && obj_alive(a[i]))
+        {
+            uint8_t* p = *(uint8_t**)(a[i] + 0x2C0);
+            if (p)
+                out[k++] = p;
+        }
+    return k;
+}
+
+static int cb_off(uint8_t* o, const char* name, int* keep)
+{
+    if (!*keep && o)
+    {
+        *keep = cb_prop(o, name);
+    }
+    return *keep;
+}
+
+static uint8_t* cb_ptr(uint8_t* o, const char* name, int* keep)
+{
+    if (!o || !obj_alive(o) || !cb_off(o, name, keep))
+        return NULL;
+    uint8_t* v = *(uint8_t**)(o + *keep);
+    return (uintptr_t)v > 0x10000 && !((uintptr_t)v >> 47) && obj_alive(v) ? v : NULL;
+}
+
+static int g_o_ps, g_o_pawn;
+
+static int cb_in(uint8_t** l, int n, void* p)
+{
+    for (int i = 0; i < n; i++)
+        if (l[i] == p)
+            return 1;
+    return 0;
+}
+
+static uint8_t* cb_source(uint8_t** l, int n, uint8_t* inst, uint8_t* causer)
+{
+    uint8_t* who = NULL;
+    who = cb_ptr(inst, "Pawn", &g_o_pawn);
+    if (cb_in(l, n, who))
+        return who;
+    if (cb_in(l, n, causer))
+        return causer;
+    if (!inst && causer && !IsBadReadPtr(causer + 0xE8, 8) && cb_in(l, n, *(uint8_t**)(causer + 0xE8)))
+        return *(uint8_t**)(causer + 0xE8);
+    return NULL;
+}
+
+static int cb_fallen(uint8_t* p)
+{
+    for (int i = 0; i < 8; i++)
+        if (g_fallen[i].pawn == p && GetTickCount() - g_fallen[i].t < 3000)
+            return 1;
+    return 0;
+}
+
+static void cb_fall(uint8_t* p)
+{
+    int k = 0;
+    DWORD now = GetTickCount();
+    for (int i = 0; i < 8; i++)
+    {
+        if (g_fallen[i].pawn == p)
+        {
+            k = i;
+            break;
+        }
+        if (now - g_fallen[i].t > now - g_fallen[k].t)
+            k = i;
+    }
+    g_fallen[k].pawn = p;
+    g_fallen[k].t = now;
+    g_fallen[k].step = 1;
+}
+
+static int cb_prop(uint8_t* obj, const char* name)
+{
+    char nm[80];
+    uint8_t* c = obj ? *(uint8_t**)(obj + 0x10) : NULL;
+    for (int i = 0; c && i < 40; i++, c = *(uint8_t**)(c + 0x40))
+        for (uint8_t* p = *(uint8_t**)(c + 0x50); p; p = *(uint8_t**)(p + 0x20))
+            if (!_stricmp(cb_name(p + 0x10, nm), name))
+                return *(int32_t*)(p + 0x4C);
+    return 0;
+}
+
+static uint8_t* cb_held_by(uint8_t* item)
+{
+    static int rep, loc, tried;
+    if (!tried)
+    {
+        tried = 1;
+        rep = cb_prop(item, "RepHeldBy");
+        loc = cb_prop(item, "LocalHeldBy");
+    }
+    uint8_t* h = loc ? *(uint8_t**)(item + loc) : NULL;
+    return h ? h : rep ? *(uint8_t**)(item + rep) : NULL;
+}
+
+static int cb_which(uint8_t* f)
+{
+    static uint8_t* seen[4];
+    int np = f[0xB4], sz = *(uint16_t*)(f + 0xB6);
+    char nm[80];
+    for (int i = 0; i < 4; i++)
+        if (seen[i] == f)
+            return i + 1;
+    if (np == 11 && sz == 0xCC && !strcmp(cb_name(f, nm), "ModifyDamageTaken"))
+    {
+        seen[0] = f;
+        return 1;
+    }
+    if (np == 12 && sz >= 0xC7 && sz <= 0xC8 && !strcmp(cb_name(f, nm), "CanDieFromDamage"))
+    {
+        seen[1] = f;
+        return 2;
+    }
+    if (np == 8 && sz <= 0x20 && !strcmp(cb_name(f, nm), "Grab"))
+    {
+        seen[3] = f;
+        return 4;
+    }
+    if (np == 3 && sz <= 8 && !strcmp(cb_name(f, nm), "CanDismemberLimb"))
+    {
+        seen[2] = f;
+        return 3;
+    }
+    return 0;
+}
+
+static void de_event(void* obj, uint8_t* f, void* parms);
+static void de_event2(uint8_t* f, void* parms);
+static int de_refuse(uint8_t* obj, uint8_t* f, void* parms);
+static char g_bag_for[40];
+static DWORD g_bag_t;
+static int wk_is(uint8_t* o);
+static void wk_event(uint8_t* o, uint8_t* f);
+static void sc_event(uint8_t* o);
+static int tg_flask(uint8_t* o, uint8_t* f, void* parms);
+static int vf_skip(uint8_t* o, uint8_t* f);
+static int pz_skip(uint8_t* o, uint8_t* f, uint8_t* parms);
+static int rv_tele(uint8_t* o, uint8_t* f, uint8_t* parms);
+static int wk_theirs(uint8_t* o, uint8_t* pawn);
+static void ge_event(uint8_t* o, uint8_t* f);
+static int gr_event(uint8_t* o, uint8_t* f, uint8_t* parms);
+static int rv_stay(uint8_t* o, uint8_t* f);
+static void ng_begin(uint8_t* o, uint8_t* f);
+static uint8_t* volatile g_pe_o, * volatile g_pe_f;
+static void lf_see(uint8_t* f);
+static int g_dev_god;
+static int rm_skip(uint8_t* o, uint8_t* f);
+#define h_PE2 h_PE
+static volatile int g_trial;
+static int tm_pe(uint8_t* o, uint8_t* f, uint8_t* parms);
+
+static void h_PE2(void* obj, void* fn, void* parms)
+{
+    uint8_t* f = (uint8_t*)fn;
+    if (g_trial && (g_hosting || g_client) && f && obj && parms && GetCurrentThreadId() == g_main_tid &&
+        tm_pe((uint8_t*)obj, f, (uint8_t*)parms))
+        return;
+    if (!g_hosting && !g_client)
+    {
+        o_PE(obj, fn, parms);
+        if (g_trial && f && parms && f[0xB4] == 2)
+            de_event2(f, parms);
+        return;
+    }
+    if (GetCurrentThreadId() == g_main_tid)
+    {
+        g_pe_o = (uint8_t*)obj;
+        g_pe_f = f;
+    }
+    sc_event((uint8_t*)obj);
+    if (f && f[0xB4] == 5 && GetCurrentThreadId() == g_main_tid)
+        lf_see(f);
+    if (f && f[0xB4] == 0 && obj)
+        ng_begin((uint8_t*)obj, f);
+    if (f && tg_flask((uint8_t*)obj, f, parms))
+        return;
+    if (f && vf_skip((uint8_t*)obj, f))
+        return;
+    if (f && obj && rm_skip((uint8_t*)obj, f))
+        return;
+    if (f && parms && rv_stay((uint8_t*)obj, f))
+        return;
+    if (f && parms && pz_skip((uint8_t*)obj, f, (uint8_t*)parms))
+        return;
+    if (f && parms && rv_tele((uint8_t*)obj, f, (uint8_t*)parms))
+        return;
+    if (f && f[0xB4] == 0 && obj)
+        ge_event((uint8_t*)obj, f);
+    if (f && parms && f[0xB4] == 2 && gr_event((uint8_t*)obj, f, (uint8_t*)parms))
+        return;
+    if (f && wk_is((uint8_t*)obj))
+        wk_event((uint8_t*)obj, f);
+    if (!f || (f[0xB4] > 1 && !parms) || (f[0xB4] > 1 && f[0xB4] != 11 && f[0xB4] != 12 && f[0xB4] != 2 && f[0xB4] != 3 && f[0xB4] != 8))
+    {
+        o_PE(obj, fn, parms);
+        return;
+    }
+    if (!cb_names)
+        cb_find_names();
+    if (f[0xB4] <= 1)
+    {
+        de_event(obj, f, parms);
+        return;
+    }
+    if (f[0xB4] == 2)
+    {
+        if (de_refuse((uint8_t*)obj, f, parms))
+            return;
+        o_PE(obj, fn, parms);
+        de_event2(f, parms);
+        return;
+    }
+    int w = cb_which(f);
+    if (w == 4)
+    {
+        uint8_t* l[8];
+        int n = cb_players((uint8_t*)obj, l);
+        uint8_t* who = *(uint8_t**)parms;
+        uint8_t* has = cb_held_by((uint8_t*)obj);
+        if (cb_in(l, n, who) && wk_theirs((uint8_t*)obj, who))
+        {
+            ((uint8_t*)parms)[*(uint16_t*)(f + 0xB8)] = 0;
+            return;
+        }
+        if (cb_in(l, n, who) && has != who && cb_in(l, n, has))
+        {
+            ((uint8_t*)parms)[*(uint16_t*)(f + 0xB8)] = 0;
+            return;
+        }
+    }
+    o_PE(obj, fn, parms);
+    if (!w || w == 4)
+        return;
+    uint8_t* l[8];
+    int n = cb_players((uint8_t*)obj, l);
+    if (!cb_in(l, n, obj))
+        return;
+    uint8_t* p = (uint8_t*)parms;
+    uint8_t* r = p + *(uint16_t*)(f + 0xB8);
+    if (w == 3)
+    {
+        r[0] = 0;
+        return;
+    }
+    if (!g_hosting)
+        return;
+    uint8_t* inst = *(uint8_t**)(p + 0x10);
+    uint8_t* causer = *(uint8_t**)(p + 0x18);
+    if (w == 1)
+    {
+        float* res = (float*)r;
+        const char* why = "";
+        uint8_t* who = cb_source(l, n, inst, causer);
+        int melee = causer && !p[0x20] && cb_is(causer, "TWDWeaponActor") && !cb_is(causer, "TWDWeaponGun");
+        if (g_dev_god)
+        {
+            *res = 0;
+            why = " (test shield)";
+        }
+        else if (cb_fallen(obj))
+        {
+            *res = 0;
+            why = " (already down)";
+        }
+        else if (who == obj && melee)
+        {
+            *res = 0;
+            why = " (own melee weapon)";
+        }
+        else if (who && who != obj && (g_hub_map || g_slot < 1 || g_slot > 3 || !g_ss[g_slot].ff))
+        {
+            *res = 0;
+            why = g_hub_map ? " (blocked, resting place)" : " (blocked, friendly fire is off)";
+        }
+        static DWORD t;
+        if (GetTickCount() - t > 250)
+        {
+            t = GetTickCount();
+            char a[80], b[80];
+        }
+    }
+    else
+    {
+        if (r[0])
+            cb_fall(obj);
+    }
+}
+
+static void hook_combat(void)
+{
+    static const uint8_t o[15] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20};
+    hook_fn("PlayerDamage", 0x3CE1900, o, sizeof o, (void*)h_PE, (void**)&o_PE);
+}
+
+static void cb_tick(uint8_t* world, int settled)
+{
+    if (!g_hosting || !world)
+        return;
+    static uint8_t* lw;
+    static DWORD ck;
+    static int marked;
+    DWORD now = GetTickCount();
+    if (lw != world)
+    {
+        lw = world;
+        marked = 0;
+        ck = g_ckpt_t;
+        memset(g_fallen, 0, sizeof g_fallen);
+    }
+    if (!settled)
+        return;
+
+    static const struct
+    {
+        DWORD at;
+        const wchar_t* cmd;
+    } st[2] = {{0, L""}, {700, L"back"}};
+
+    uint8_t* gs = *(uint8_t**)(world + 0x120);
+    uint8_t** a = gs ? *(uint8_t***)(gs + 0x278) : NULL;
+    int n = gs ? *(int32_t*)(gs + 0x280) : 0;
+    for (int i = 0; i < 8; i++)
+    {
+        int s = g_fallen[i].step;
+        if (!s || now - g_fallen[i].t < st[s].at)
+            continue;
+        char nm[40];
+        int ok = 0;
+        for (int k = 0; a && k < n && k < 16; k++)
+            if (a[k] && *(uint8_t**)(a[k] + 0x2C0) == g_fallen[i].pawn && vo_name(a[k], vo_off, nm))
+                ok = 1;
+        g_fallen[i].step = 0;
+        if (!ok)
+            continue;
+        wchar_t w[80];
+        _snwprintf(w, 80, L"%ls|%hs", st[s].cmd, nm);
+        w[79] = 0;
+        bp_set_on(world, L"BP_MPRules_C", L"Shot", w);
+        return;
+    }
+    {
+        char nm[28] = "";
+        EnterCriticalSection(&g_lb_cs);
+        for (int i = 0; i < 8; i++)
+            if (g_revive[i][0])
+            {
+                snprintf(nm, 28, "%s", g_revive[i]);
+                g_revive[i][0] = 0;
+                break;
+            }
+        LeaveCriticalSection(&g_lb_cs);
+        if (nm[0])
+        {
+            wchar_t w[80];
+            _snwprintf(w, 80, L"go|%hs", nm);
+            w[79] = 0;
+            snprintf(g_bag_for, 40, "%s", nm);
+            g_bag_t = GetTickCount();
+            bp_set_on(world, L"BP_MPRules_C", L"Shot", w);
+            return;
+        }
+    }
+    int me_down = 0;
+    for (int i = 0; i < 8; i++)
+        if (g_fallen[i].step)
+            me_down = 1;
+    if (!marked || (!me_down && ck != g_ckpt_t))
+    {
+        marked = 1;
+        ck = g_ckpt_t;
+        bp_set_on(world, L"BP_MPRules_C", L"Shot", L"mark|");
+    }
+}
+
+static void cb_down(int on)
+{
+    g_dead_me = on;
+    plog(on ? "You died" : "You are alive again");
+}
