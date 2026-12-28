@@ -1,0 +1,36 @@
+TWDSASMULTI Mod by Droopy
+=========================
+Co-op for 1 to 5 players in The Walking Dead: Saints & Sinners - Chapter 2: Retribution
+(PC, from Steam or Oculus).
+
+INSTALL
+1. Close the game.
+2. Take TWDSASMULTI_Setup-V1.exe out of this zip and run it.
+   Windows may show a warning because the mod is new. Click "More info", then "Run anyway".
+3. Check that the game folder is right. Setup looks for it in your Steam and Oculus libraries.
+4. Click Install. Setup downloads the newest version of the mod.
+   You need internet for this.
+5. Start the game and choose Multiplayer on the main menu.
+
+UPDATE
+When the game says your mod is out of date, press "Update". You can also just run Setup again.
+Your multiplayer saves are kept.
+
+UNINSTALL
+Uninstall TWDSASMULTI in Windows like any other app, or run Setup again and choose Uninstall.
+It asks if you want to keep your multiplayer saves.
+
+Playing multiplayer never changes your singleplayer saves.
+
+DOWNLOADS: https://github.com/DroopyDude/TWDSASMULTI
+HELP AND BUGS: https://discord.gg/A5dEg4REcP
+
+FOUND A BUG?
+Send "TWDSASMULTI.log" with it. It is in the "TWDSASMULTI" folder in your game folder.
+Do it before you start the game again, because the log starts over every time.
+
+LICENSE
+This mod is open source under GPL-3.0. The full license is in LICENSE.txt.
+As an extra permission, you may combine it with the game and the Epic Online Services SDK.
+Source code: https://github.com/DroopyDude/TWDSASMULTI
+Copyright (C) 2026 Droopy

@@ -1,0 +1,44 @@
+TWDSASMULTI Mod by Droopy
+=========================
+Co-op for 1 to 5 players in The Walking Dead: Saints & Sinners - Chapter 2: Retribution
+(PC, from Steam or Oculus).
+
+INSTALL
+1. Close the game.
+2. Find your game folder.
+   Steam: right-click the game > Manage > Browse local files.
+   Oculus: open your Oculus or Meta library folder, then "Software", then
+   "skydance-interactive-the-walking-dead-saints-sinners-chapter-2-retribution".
+3. Copy the "TWD" folder from this zip into your game folder. Choose "Replace" if Windows asks.
+4. Start the game and choose Multiplayer on the main menu.
+
+These four files are added:
+   TWD\Content\Paks\TWDMP_P.pak
+   TWD\Binaries\Win64\XINPUT1_3.dll
+   TWD\Binaries\Win64\EOSSDK-Win64-Shipping.dll
+   TWD\Binaries\Win64\TWDMP_EOS.dat
+
+UPDATE
+When the game says your mod is out of date, press "Open GitHub", download the newest zip
+and do the steps above again. Your multiplayer saves are kept.
+
+UNINSTALL
+Close the game and delete all four files listed above. Delete the "TWDSASMULTI" folder in your game
+folder too. The mod keeps its log file there.
+Your multiplayer saves are in %LOCALAPPDATA%\TWD, in the "SaveGames" folders. They start with TWDMP_.
+Delete those too if you don't want to keep them.
+
+Playing multiplayer never changes your singleplayer saves.
+
+DOWNLOADS: https://github.com/DroopyDude/TWDSASMULTI
+HELP AND BUGS: https://discord.gg/A5dEg4REcP
+
+FOUND A BUG?
+Send "TWDSASMULTI.log" with it. It is in the "TWDSASMULTI" folder in your game folder.
+Do it before you start the game again, because the log starts over every time.
+
+LICENSE
+This mod is open source under GPL-3.0. The full license is in LICENSE.txt.
+As an extra permission, you may combine it with the game and the Epic Online Services SDK.
+Source code: https://github.com/DroopyDude/TWDSASMULTI
+Copyright (C) 2026 Droopy
