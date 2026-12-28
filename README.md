@@ -188,7 +188,7 @@ Yes. The code is here on GitHub under the GPL-3.0 license.
 
 ## License
 
-TWDSASMULTI is open source under [GPL-3.0](LICENSE). You're free to use it, learn from it, sample the code and build your own mods from it. If you share your version, keep it open source under the same license and keep the original copyright notice.
+TWDSASMULTI is open source under [GPL-3.0](License.txt). You're free to use it, learn from it, sample the code and build your own mods from it. If you share your version, keep it open source under the same license and keep the original copyright notice.
 
 As an extra permission, you may combine this mod with The Walking Dead: Saints & Sinners - Chapter 2: Retribution and the Epic Online Services SDK, and share the result.
 
