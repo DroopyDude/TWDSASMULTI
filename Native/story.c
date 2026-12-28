@@ -1,7 +1,7 @@
 // TWDSASMULTI Source Code. If you wish to sample or use this code in general, you must abide by the GPL-3.0 License rules stated on the provided License.txt, which can be found on the TWDSASMULTI Github page.
 
 static int run_cmd(uint8_t* world, const wchar_t* cmd);
-static volatile LONG g_st_gone, g_st_thread;
+static volatile LONG g_st_gone, g_st_thread, g_st_moved;
 static volatile int g_st_ready_me, g_host_next;
 static DWORD g_kafe_t, g_wait_t, g_go_t;
 static int g_go_done, g_first_fall;
@@ -71,7 +71,8 @@ static void st_show(const char* r)
     }
     if (a >= b)
     {
-        InterlockedExchange(&g_st_all, 1);
+        if (!InterlockedExchange(&g_st_all, 1))
+            plog("All %d players are ready", b);
         if (st_alone())
         {
             wcscpy(g_st_text, L"Loading...");
@@ -101,6 +102,7 @@ static void st_show(const char* r)
     if (wcscmp(o, g_st_text))
     {
         wcscpy(g_st_text, o);
+        plog("Waiting for players, %d of %d", a, b);
     }
 }
 
@@ -121,11 +123,21 @@ static void lobby_ready_msg(SOCKET c, const char* req)
         {
             g_lb[f].ready = r ? 1 : 0;
             g_lb[f].seen = GetTickCount();
-            st_build(rep, sizeof rep);
+            if (!g_solo && g_hosting)
+                strcpy(rep, "L\n");
+            else
+                st_build(rep, sizeof rep);
         }
     }
     LeaveCriticalSection(&g_lb_cs);
     send(c, rep, (int)strlen(rep), 0);
+}
+
+static void st_moved(void)
+{
+    if (InterlockedExchange(&g_st_moved, 1))
+        return;
+    plog("The host started without this player, following them after the opening");
 }
 
 static DWORD WINAPI st_thread(void* u)
@@ -141,6 +153,7 @@ static DWORD WINAPI st_thread(void* u)
             for (int i = 0; i < g_lb_n; i++)
                 if (GetTickCount() - g_lb[i].seen > 60000)
                 {
+                    plog("%s stopped answering during the opening", g_lb[i].name);
                     for (int k = i; k + 1 < g_lb_n; k++)
                         g_lb[k] = g_lb[k + 1];
                     g_lb_n--;
@@ -159,13 +172,42 @@ static DWORD WINAPI st_thread(void* u)
             {
                 char line[110];
                 int l = snprintf(line, sizeof line, "READY %s %s %d\n", g_join_code, g_player_id, g_st_ready_me);
-                if (sock_all(s, line, l, 1) && recv(s, rep, sizeof rep - 1, 0) > 0 && rep[0] == 'W')
+                if (sock_all(s, line, l, 1) && recv(s, rep, sizeof rep - 1, 0) > 0)
                 {
-                    ok = 1;
-                    if (g_solo == 2)
-                        st_show(rep);
+                    if (rep[0] == 'W')
+                    {
+                        ok = 1;
+                        if (g_solo == 2)
+                            st_show(rep);
+                    }
+                    else if (rep[0] == 'L')
+                    {
+                        ok = 1;
+                        st_moved();
+                    }
                 }
                 closesocket(s);
+            }
+            if (!ok && g_solo < 3 && (rep[0] == 'X' || bad == 3 || bad == 7))
+            {
+                if (rep[0] != 'X')
+                {
+                    plog("No answer from the host, connecting again");
+                    eos_join_prepare(g_join_code, g_join_gen);
+                }
+                int q = lobby_query(g_join_code);
+                if (q == 10)
+                {
+                    ok = 1;
+                    plog("Back in the server");
+                }
+                else if (q == 4 || q == 5)
+                {
+                    ok = 1;
+                    st_moved();
+                }
+                else if (q == 3)
+                    bad = 11;
             }
             {
                 int f[5];
@@ -201,6 +243,7 @@ static void st_begin(int host)
     g_st_text[0] = 0;
     InterlockedExchange(&g_st_all, 0);
     InterlockedExchange(&g_st_gone, 0);
+    InterlockedExchange(&g_st_moved, 0);
     if (host)
     {
         opening_set(1);
@@ -231,6 +274,11 @@ static int st_browse(const wchar_t* map, int listen, int menu)
 {
     if (menu)
     {
+        if (g_first_fall && !g_solo_host && !g_kicked && g_join_code[0])
+        {
+            plog("Lost the connection on the way to Father Carter, joining again");
+            g_auto_back = GetTickCount() | 1;
+        }
         g_first_fall = 0;
         if (g_solo)
             st_leave();
@@ -470,6 +518,7 @@ static void st_tick(uint8_t* world, const wchar_t* a)
             g_wait_t = now;
             g_ckpt_t = 0;
             InterlockedExchange(&g_solo, 2);
+            plog("Fell through the floor, waiting for the others");
             if (st_alone())
                 wcscpy(g_st_text, L"Loading...");
             else if (g_solo_host)
@@ -494,6 +543,11 @@ static void st_tick(uint8_t* world, const wchar_t* a)
         int saved = g_ckpt_t && now - g_ckpt_t > 2000;
         DWORD lim = st_alone() ? (g_is_flat ? 6000 : 15000) : 20000;
         st_put(world, saved || el > lim ? L"Wait" : el < 1500 ? L"Hold" : L"Save", g_st_text);
+        if (!g_solo_host && g_st_moved && !g_st_all)
+        {
+            wcscpy(g_st_text, L"All Players Ready. Loading...");
+            InterlockedExchange(&g_st_all, 1);
+        }
         if (g_st_all && (saved || el > lim))
         {
             g_go_t = now;
@@ -515,6 +569,7 @@ static void st_tick(uint8_t* world, const wchar_t* a)
                     g_go_done = 1;
                     kp_apply(g_slot);
                     g_host_next = 1;
+                    plog("Loading Father Carter for everyone%s", saved ? "" : ", no new save was found");
                 }
                 st_put(world, L"Host", g_st_text);
                 return;
@@ -522,11 +577,33 @@ static void st_tick(uint8_t* world, const wchar_t* a)
         }
         else
         {
+            static DWORD rt;
             if (!g_go_done && now - g_go_t > 1500)
             {
                 g_go_done = 1;
+                rt = now;
                 InterlockedExchange(&g_join_state, 9);
                 join_start(L"");
+            }
+            else if (g_go_done && now - rt > 4000)
+            {
+                LONG js = g_join_state;
+                int end = js == 3 || js == 13 || now - g_go_t > 180000;
+                if (js != 1 && js != 4 && js != 5)
+                {
+                    if (end)
+                    {
+                        plog("The host did not let this player in");
+                        g_go_t = 0;
+                        g_go_done = 0;
+                        InterlockedExchange(&g_st_gone, 1);
+                        return;
+                    }
+                    rt = now;
+                    plog("The host is not ready yet, trying again");
+                    InterlockedExchange(&g_join_state, 9);
+                    join_start(L"");
+                }
             }
             if (g_go_done && g_join_state == 5)
             {

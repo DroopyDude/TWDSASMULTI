@@ -43,7 +43,7 @@ static int g_lb_n;
 static char g_join_code[12];
 static volatile LONG g_join_state;
 static volatile LONG g_join_gen;
-#define TWDMP_VERSION "1.0.0"
+#define TWDMP_VERSION "1.0.1"
 #include "update.c"
 static const char* k_join_text[] = {"Idle", "Trying",  "Invalid", "Banned", "Joined",      "Live",        "NoHost",
                                     "Full", "Version", "Member",  "Story",  "Unreachable", "ServersFull", "Kicked"};
@@ -678,6 +678,11 @@ static DWORD WINAPI join_thread(void* u)
             return 0;
         }
         InterlockedExchange(&g_join_state, st);
+        if (st == 10)
+        {
+            plog("The host is in the opening, playing it too");
+            return 0;
+        }
         if (st != 4)
         {
             plog("Could not join: %s", k_join_text[st]);

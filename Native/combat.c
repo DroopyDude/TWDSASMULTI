@@ -64,14 +64,88 @@ static void cb_find_once(void)
         cb_find_names();
 }
 
+typedef struct
+{
+    uint8_t *c, *f;
+    uint64_t nm, h, fn;
+    int64_t v;
+    uint32_t fi;
+    DWORD t;
+} QkE;
+
+static QkE qk_t[8192];
+
+static uint64_t qk_hash(const char* s, uint64_t h)
+{
+    h = h * 0x9E3779B97F4A7C15ull ^ 0xCBF29CE484222325ull;
+    for (; *s; s++)
+    {
+        uint8_t c = (uint8_t)*s;
+        if (c >= 'A' && c <= 'Z')
+            c += 32;
+        h = (h ^ c) * 0x100000001B3ull;
+    }
+    return h ? h : 1;
+}
+
+static QkE* qk_at(uint8_t* c, uint64_t h, int* hit)
+{
+    *hit = 0;
+    if (!cb_names || GetCurrentThreadId() != g_main_tid)
+        return NULL;
+    uint64_t nm = *(uint64_t*)(c + 0x18) ^ (uint64_t)(uintptr_t) * (uint8_t**)(c + 0x20) << 13;
+    uint32_t b = (uint32_t)(((uint64_t)(uintptr_t)c ^ h) * 0x9E3779B97F4A7C15ull >> 51) & 8188;
+    QkE* o = NULL;
+    for (int i = 0; i < 4; i++)
+    {
+        QkE* e = &qk_t[b + i];
+        if (e->c == c && e->h == h && e->nm == nm)
+        {
+            *hit = 1;
+            return e;
+        }
+        if (!o && !e->c)
+            o = e;
+    }
+    static uint32_t r;
+    if (!o)
+        o = &qk_t[b + (r++ & 3)];
+    memset(o, 0, sizeof *o);
+    o->c = c;
+    o->h = h;
+    o->nm = nm;
+    return o;
+}
+
+static int64_t qk_val(QkE* e, int64_t v, int none)
+{
+    if (e)
+    {
+        e->v = v;
+        e->t = none ? GetTickCount() | 1 : 0;
+    }
+    return v;
+}
+
+static int qk_good(QkE* e)
+{
+    return !e->t || GetTickCount() - e->t < 3000;
+}
+
 static int cb_is(uint8_t* obj, const char* cls)
 {
     char nm[80];
     uint8_t* c = obj ? *(uint8_t**)(obj + 0x10) : NULL;
+    if (!c)
+        return 0;
+    int hit;
+    QkE* e = qk_at(c, qk_hash(cls, 1), &hit);
+    if (hit && qk_good(e))
+        return (int)e->v;
     for (int i = 0; c && i < 40; i++, c = *(uint8_t**)(c + 0x40))
         if (!_stricmp(cb_name(c, nm), cls))
-            return 1;
-    return 0;
+            return (int)qk_val(e, 1, 0);
+    return (int)qk_val(e, 0, 1);
 }
 
 static int cb_prop(uint8_t* obj, const char* name);
@@ -169,11 +243,17 @@ static int cb_prop(uint8_t* obj, const char* name)
 {
     char nm[80];
     uint8_t* c = obj ? *(uint8_t**)(obj + 0x10) : NULL;
+    if (!c)
+        return 0;
+    int hit;
+    QkE* e = qk_at(c, qk_hash(name, 2), &hit);
+    if (hit && qk_good(e))
+        return (int)e->v;
     for (int i = 0; c && i < 40; i++, c = *(uint8_t**)(c + 0x40))
         for (uint8_t* p = *(uint8_t**)(c + 0x50); p; p = *(uint8_t**)(p + 0x20))
             if (!_stricmp(cb_name(p + 0x10, nm), name))
-                return *(int32_t*)(p + 0x4C);
-    return 0;
+                return (int)qk_val(e, *(int32_t*)(p + 0x4C), 0);
+    return (int)qk_val(e, 0, 1);
 }
 
 static uint8_t* cb_held_by(uint8_t* item)
@@ -239,7 +319,6 @@ static int rv_stay(uint8_t* o, uint8_t* f);
 static void ng_begin(uint8_t* o, uint8_t* f);
 static uint8_t* volatile g_pe_o, * volatile g_pe_f;
 static void lf_see(uint8_t* f);
-static int g_dev_god;
 static int rm_skip(uint8_t* o, uint8_t* f);
 #define h_PE2 h_PE
 static volatile int g_trial;
@@ -348,12 +427,7 @@ static void h_PE2(void* obj, void* fn, void* parms)
         const char* why = "";
         uint8_t* who = cb_source(l, n, inst, causer);
         int melee = causer && !p[0x20] && cb_is(causer, "TWDWeaponActor") && !cb_is(causer, "TWDWeaponGun");
-        if (g_dev_god)
-        {
-            *res = 0;
-            why = " (test shield)";
-        }
-        else if (cb_fallen(obj))
+        if (cb_fallen(obj))
         {
             *res = 0;
             why = " (already down)";

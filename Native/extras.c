@@ -400,6 +400,60 @@ static void tw_note(const char* s)
 }
 
 static int tw_press = -1;
+static uint8_t* el_mem(uint8_t* o, const char* name);
+
+static void tw_way(uint8_t* w)
+{
+    static uint8_t* was;
+    static int gate, amb;
+    static DWORD t;
+    DWORD now = GetTickCount();
+    if (w != was)
+    {
+        was = w;
+        gate = amb = 0;
+    }
+    if ((gate && amb) || now - t < 700)
+        return;
+    t = now;
+    float z[3];
+    if (!gate)
+    {
+        uint8_t* l = de_alive_of("Map_DT_Approach_TowerInterior_Partitions_ENV_C");
+        uint8_t* g = l && actor_world(l) == w ? el_mem(l, "SM_DT_TowerInterior_Level01_Entrance_GateClosed2_ExecuteUbergraph_Map_DT_"
+                                                          "Approach_TowerInterior_Partitions_ENV_RefProperty")
+                                              : NULL;
+        uint8_t* f = g && obj_alive(g) ? de_method(g, "K2_SetActorLocation") : NULL;
+        float* q = f ? wa_loc(g) : NULL;
+        if (q)
+        {
+            memcpy(z, q, 12);
+            if (z[2] > 0)
+            {
+                uint8_t p[512] = {0};
+                z[2] = -842;
+                memcpy(p + ob_at(f, "NewLocation"), z, 12);
+                int tp = ob_parm(f, "bTeleport");
+                if (tp > 0)
+                    p[tp] = 1;
+                o_PE(g, f, p);
+            }
+            q = wa_loc(g);
+            gate = q && q[2] < 0;
+        }
+    }
+    if (!amb)
+    {
+        uint8_t* l = de_alive_of("Map_DT_Approach_NAV_DES_C");
+        uint8_t* g =
+            l && actor_world(l) == w ? el_mem(l, "AmbushGate_Elevator_ExecuteUbergraph_Map_DT_Approach_NAV_DES_RefProperty") : NULL;
+        if (g && obj_alive(g))
+        {
+            uint8_t p[16] = {0};
+            amb = de_call(g, "SetActorEnableCollision", p);
+        }
+    }
+}
 
 static void tw_tick(void)
 {
@@ -465,6 +519,8 @@ static void tw_tick(void)
         ex_go(14);
         return;
     }
+    if (tw_mode == 1)
+        tw_way(w);
     float* z = wa_loc(me);
     if (!tw_mode || !z)
         return;

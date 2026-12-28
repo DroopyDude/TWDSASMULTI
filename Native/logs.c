@@ -61,9 +61,11 @@ static void pl_open(void)
     CreateDirectoryW(pl_path, NULL);
     wcsncat(pl_path, L"\\TWDSASMULTI.log", MAX_PATH - 1 - wcslen(pl_path));
     HANDLE h = CreateFileW(pl_path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (h == INVALID_HANDLE_VALUE && GetLastError() == ERROR_ACCESS_DENIED && GetEnvironmentVariableW(L"LOCALAPPDATA", p, MAX_PATH))
+    if (h == INVALID_HANDLE_VALUE && GetLastError() != ERROR_SHARING_VIOLATION && GetEnvironmentVariableW(L"LOCALAPPDATA", p, MAX_PATH))
     {
-        _snwprintf(pl_path, MAX_PATH - 1, L"%ls\\TWD\\TWDSASMULTI.log", p);
+        _snwprintf(pl_path, MAX_PATH - 1, L"%ls\\TWD", p);
+        CreateDirectoryW(pl_path, NULL);
+        wcsncat(pl_path, L"\\TWDSASMULTI.log", MAX_PATH - 1 - wcslen(pl_path));
         h = CreateFileW(pl_path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     }
     if (h == INVALID_HANDLE_VALUE)
@@ -72,6 +74,8 @@ static void pl_open(void)
     pl_top();
     plog("Game started");
 }
+
+static void md_names(void);
 
 static void pl_new(int kind)
 {
@@ -89,6 +93,7 @@ static void pl_new(int kind)
         SetEndOfFile(g_plf);
         pl_size = 0;
         pl_top();
+        md_names();
     }
 }
 

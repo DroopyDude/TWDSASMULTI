@@ -358,6 +358,20 @@ static void md_find(void)
     }
 }
 
+static void md_names(void)
+{
+    if (!g_md_ready)
+        return;
+    char b[800];
+    int k = 0;
+    b[0] = 0;
+    for (int i = 0; i < g_mdn && k < 680; i++)
+        k += snprintf(b + k, sizeof b - k, "%s%s", k ? ", " : "", g_md[i].name);
+    if (GetModuleHandleA("UE4SS.dll"))
+        k += snprintf(b + k, sizeof b - k, "%sUE4SS", k ? ", " : "");
+    plog(k ? "Other mods installed: %s" : "No other mods installed%s", b);
+}
+
 static void md_switch(int off)
 {
     if (off == g_md_off)
@@ -514,7 +528,10 @@ static void md_tick(void)
     if (!cb_names)
         return;
     if (!g_md_ready)
+    {
         md_find();
+        md_names();
+    }
     static DWORD idle;
     if (!g_md_off || kb_mode || g_hosting || g_client || g_code[0] || join_busy() || g_join_state == 4 || g_join_state == 5 ||
         g_join_state == 8 || g_join_state == 9 || g_join_state == 10 || g_auto_back)

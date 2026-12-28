@@ -20,10 +20,17 @@ static DWORD cr_came;
 static uint8_t* cr_prop(uint8_t* o, const char* n)
 {
     char a[80];
+    int hit;
+    QkE* e = qk_at(*(uint8_t**)(o + 0x10), qk_hash(n, 7), &hit);
+    if (hit && e->v)
+        return (uint8_t*)(uintptr_t)e->v;
     for (uint8_t* c = *(uint8_t**)(o + 0x10); c; c = *(uint8_t**)(c + 0x40))
         for (uint8_t* p = *(uint8_t**)(c + 0x50); p; p = *(uint8_t**)(p + 0x20))
             if (!strcmp(cb_name(p + 0x10, a), n))
+            {
+                qk_val(e, (int64_t)(uintptr_t)p, 0);
                 return p;
+            }
     return NULL;
 }
 

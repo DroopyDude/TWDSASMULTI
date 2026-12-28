@@ -44,6 +44,10 @@ static int run_cmd(uint8_t* world, const wchar_t* cmd)
 }
 
 static void cb_down(int on);
+static void sm_tick(void);
+static void rs_tick(void);
+static void qi_tick(void);
+static void lv_tick(void);
 static int bp_quick(uint8_t* world, const wchar_t* cls, const wchar_t* var, const wchar_t* val);
 
 static void bp_set_on(uint8_t* world, const wchar_t* cls, const wchar_t* var, const wchar_t* val)
@@ -266,6 +270,7 @@ static void pc_mark(int i)
 }
 
 static void menu_all(uint8_t* self);
+static uint32_t* sg_n;
 
 static void menu_tick(uint8_t* self)
 {
@@ -341,6 +346,10 @@ static void menu_all(uint8_t* self)
     sk_icons();
     md_tick();
     pz_tick();
+    sm_tick();
+    rs_tick();
+    qi_tick();
+    lv_tick();
     pc_mark(0);
     ob_run();
     pc_mark(1);

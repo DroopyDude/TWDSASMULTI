@@ -54,11 +54,18 @@ static float* wa_loc(uint8_t* a)
 static int wa_bit(uint8_t* o, const char* n)
 {
     char a[80];
+    int hit;
+    QkE* e = qk_at(*(uint8_t**)(o + 0x10), qk_hash(n, 6), &hit);
+    if (hit && qk_good(e))
+        return e->v < 0 ? -1 : (o[e->v >> 8] & (e->v & 255)) != 0;
     for (uint8_t* c = *(uint8_t**)(o + 0x10); c; c = *(uint8_t**)(c + 0x40))
         for (uint8_t* p = *(uint8_t**)(c + 0x50); p; p = *(uint8_t**)(p + 0x20))
             if (!strcmp(cb_name(p + 0x10, a), n))
-                return (o[*(int32_t*)(p + 0x4C) + p[0x79]] & p[0x7A]) != 0;
-    return -1;
+            {
+                int64_t v = qk_val(e, (int64_t)(*(int32_t*)(p + 0x4C) + p[0x79]) << 8 | p[0x7A], 0);
+                return (o[v >> 8] & (v & 255)) != 0;
+            }
+    return (int)qk_val(e, -1, 1);
 }
 
 static void wa_list(void)

@@ -184,6 +184,8 @@ static void cx_new(void)
     }
 }
 
+static int sk_ones(const char* cls, uint8_t** out, int cap);
+
 static int bp_quick(uint8_t* world, const wchar_t* cls, const wchar_t* var, const wchar_t* val)
 {
     static struct
@@ -219,15 +221,30 @@ static int bp_quick(uint8_t* world, const wchar_t* cls, const wchar_t* var, cons
         key[k].w = world;
         return 0;
     }
+    while (*val == L' ')
+        val++;
+    void* out = *(void**)(g_base + 0x6C62AE0);
+    {
+        uint8_t* l[8];
+        int m = strncmp(c, "BP_MPPreview", 12) ? sk_ones(c, l, 8) : 0, d = 0;
+        for (int i = 0; i < m; i++)
+        {
+            uint8_t* p = cr_prop(l[i], v);
+            if (!p)
+                break;
+            ((const wchar_t* (*)(uint8_t*, const wchar_t*, uint8_t*, int, uint8_t*, void*))(g_base + 0x109E8E0))(
+                p, val, l[i] + *(int32_t*)(p + 0x4C), 0, l[i], out);
+            d++;
+        }
+        if (d)
+            return 1;
+    }
     CxF* f = cx_f(c, 1);
     if (!f)
         return 0;
     cx_new();
-    while (*val == L' ')
-        val++;
     uint8_t *o, *p = NULL;
     int i = 0, n = 0;
-    void* out = *(void**)(g_base + 0x6C62AE0);
     while ((o = gx_next(&i, f)))
     {
         if (!p)

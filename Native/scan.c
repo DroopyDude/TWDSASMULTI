@@ -16,10 +16,13 @@ enum
     SK_PAGE,
     SK_HAT,
     SK_ICON,
+    SK_SLOT,
+    SK_ONE,
+    SK_PROP,
     SK_KINDS
 };
 
-#define SK_MAX 640
+#define SK_MAX 2048
 static uint8_t* g_sk[SK_KINDS][SK_MAX];
 static int g_skn[SK_KINDS], g_sk_round;
 
@@ -40,10 +43,16 @@ static int sk_kind(uint8_t* o)
         return SK_PAGE + 1;
     if (cb_is(o, "BP_AlterHat_C") || cb_is(o, "BP_FisherMansHat_C"))
         return SK_HAT + 1;
+    if (cb_is(o, "SDIHeldActor") || cb_is(o, "SDIInventoryActor") || cb_is(o, "BP_Prop_C"))
+        return SK_PROP + 1;
     if (cb_is(o, "TWDCharacter") && !cb_is(o, "TWDPlayerCharacter"))
         return SK_NPC + 1;
     if (cb_is(o, "MaterialBillboardComponent"))
         return SK_ICON + 1;
+    if (cb_is(o, "TWDPlayerInventorySlot"))
+        return SK_SLOT + 1;
+    if (!strncmp(cb_name(*(uint8_t**)(o + 0x10), a), "BP_MP", 5) || !strcmp(a, "WBP_MPFrontHook_C"))
+        return SK_ONE + 1;
     return !strcmp(cb_name(*(uint8_t**)(o + 0x10), a), "SkeletalMeshComponent") ? SK_SEC + 1 : 0;
 }
 
@@ -100,6 +109,8 @@ static void sk_tick(void)
             cx_id[i] = (uint16_t)id;
         if (*(int32_t*)(it + 8) & (3 << 28))
             continue;
+        if (nr_w)
+            nr_see(o, id);
         int k;
         if (id)
         {
@@ -142,7 +153,24 @@ static void sk_tick(void)
         memcpy(g_skn, wn, sizeof g_skn);
         memset(wn, 0, sizeof wn);
         g_sk_round++;
+        nr_begin();
     }
+}
+
+static int sk_1off;
+
+static int sk_ones(const char* cls, uint8_t** out, int cap)
+{
+    int n = 0;
+    if (sk_1off)
+        return 0;
+    for (int i = 0; i < g_skn[SK_ONE] && n < cap; i++)
+    {
+        uint8_t* o = g_sk[SK_ONE][i];
+        if (obj_alive(o) && cb_is(o, cls))
+            out[n++] = o;
+    }
+    return n;
 }
 
 static void sk_speed(void)

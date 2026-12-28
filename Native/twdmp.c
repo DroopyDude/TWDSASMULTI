@@ -561,7 +561,7 @@ typedef uint64_t (*fnBrowse)(void*, void*, void*, void*);
 static uint8_t* volatile g_world;
 static int g_hub_map;
 static int g_local_pause;
-static int g_is_flat;
+static int g_is_flat, g_fakevr;
 static volatile int g_dead_me;
 static int g_dev_go;
 static volatile DWORD g_auto_back;
@@ -982,6 +982,24 @@ static void menu_tick(uint8_t* self);
 static void h_Tick(void* self, float dt)
 {
     o_Tick(self, dt);
+    {
+        static uint8_t *seen[8], *lead, *last;
+        static int n;
+        static DWORD ran;
+        DWORD now = GetTickCount();
+        for (int i = 0; i < n; i++)
+            if (seen[i] == self)
+            {
+                lead = last;
+                n = 0;
+            }
+        if (n == 8)
+            n = 0;
+        seen[n++] = last = (uint8_t*)self;
+        if (lead && lead != self && now - ran < 40)
+            return;
+        ran = now;
+    }
     menu_tick((uint8_t*)self);
 }
 
@@ -1175,6 +1193,11 @@ static void hook_travel_gate(void)
 #include "together.c"
 #include "values.c"
 #include "handmenu.c"
+static int wa_bit(uint8_t* o, const char* n);
+static int ob_byte(uint8_t* o, const char* n);
+static int ob_bool(uint8_t* o, int bm);
+static float* wa_loc(uint8_t* a);
+#include "netrate.c"
 #include "scan.c"
 #include "vitalfix.c"
 #include "mods.c"
@@ -1197,12 +1220,16 @@ static void hook_travel_gate(void)
 #include "micicon.c"
 #include "gamefix.c"
 #include "held.c"
+#include "smooth.c"
+#include "rest.c"
 #include "extras.c"
 #include "custom.c"
 #include "tidyup.c"
 #include "ch1guard.c"
 #include "poses.c"
 #include "vrfix.c"
+#include "quest.c"
+#include "lever.c"
 #include "hands.c"
 
 static void apply_patches(void)
@@ -1216,7 +1243,7 @@ static void apply_patches(void)
     }
     if (tu_check())
         return;
-    g_cave = alloc_near(g_base, 0x1000);
+    g_cave = alloc_near(g_base, 0x4000);
     if (!g_cave)
     {
         plog("The mod could not start, no free memory next to the game");
@@ -1227,6 +1254,8 @@ static void apply_patches(void)
     patch_client_sight();
     patch_enum_wait();
     tk_hooks();
+    sm_hook();
+    rb_hook();
     tj_hooks();
     fl_hooks();
     ng_hooks();

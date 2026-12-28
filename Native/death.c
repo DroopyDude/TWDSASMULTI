@@ -39,10 +39,37 @@ static uint8_t* de_method(uint8_t* obj, const char* name)
 {
     char a[80];
     uint8_t* c = obj ? *(uint8_t**)(obj + 0x10) : NULL;
+    if (!c)
+        return NULL;
+    int hit;
+    QkE* e = qk_at(c, qk_hash(name, 3), &hit);
+    if (hit && !e->f && qk_good(e))
+        return NULL;
+    if (hit && e->f)
+    {
+        uint8_t** ch = *(uint8_t***)(g_base + 0x69D5090);
+        uint8_t* q = ch && e->fi < *(uint32_t*)(g_base + 0x69D50A4) ? ch[e->fi >> 16] : NULL;
+        if (q && *(uint8_t**)(q + (size_t)(e->fi & 0xFFFF) * 0x18) == e->f && *(uint64_t*)(e->f + 0x18) == e->fn)
+            return e->f;
+    }
     for (int i = 0; c && i < 40; i++, c = *(uint8_t**)(c + 0x40))
         for (uint8_t* f = *(uint8_t**)(c + 0x48); f; f = *(uint8_t**)(f + 0x28))
             if (!_stricmp(cb_name(f, a), name))
+            {
+                if (e)
+                {
+                    e->f = f;
+                    e->fn = *(uint64_t*)(f + 0x18);
+                    e->fi = *(uint32_t*)(f + 0xC);
+                    e->t = 0;
+                }
                 return f;
+            }
+    if (e)
+    {
+        e->f = NULL;
+        e->t = GetTickCount() | 1;
+    }
     return NULL;
 }
 
@@ -427,7 +454,7 @@ static void de_vr_check(uint8_t* any)
         return;
     uint8_t on[8] = {0};
     o_PE(any, f, on);
-    int flat = !on[0];
+    int flat = !on[0] && g_fakevr != 1;
     static int said = -1;
     if (flat != said)
     {

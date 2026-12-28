@@ -1427,17 +1427,17 @@ static void ev_alive(DWORD now)
             ev_p[i].t = now;
             continue;
         }
-        if (ev_p[i].role == 1 && ev_p[i].auth && now - ev_p[i].t > 8000)
+        if (ev_p[i].role == 1 && ev_p[i].auth && now - ev_p[i].t > 15000)
         {
             char s[40];
             snprintf(s, 40, "%s", ev_p[i].ids);
-            plog("No answer from a player for 8 seconds, removing them");
+            plog("No answer from a player for 15 seconds, removing them");
             ev_peer_free(i);
             lobby_lost(s);
         }
-        else if (ev_p[i].role == 2 && g_client && now - ev_p[i].t > 12000)
+        else if (ev_p[i].role == 2 && g_client && now - ev_p[i].t > 20000)
         {
-            plog("No answer from the host for 12 seconds");
+            plog("No answer from the host for 20 seconds");
             ev_client_close();
             InterlockedExchange(&g_route_lost, 1);
             return;

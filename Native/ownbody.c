@@ -97,10 +97,16 @@ static uint8_t* ob_fn(uint8_t* o, const char* n)
 static int ob_parm(uint8_t* f, const char* name)
 {
     char a[80];
-    for (uint8_t* p = f ? *(uint8_t**)(f + 0x50) : NULL; p; p = *(uint8_t**)(p + 0x20))
+    if (!f)
+        return -1;
+    int hit;
+    QkE* e = qk_at(f, qk_hash(name, 4), &hit);
+    if (hit && qk_good(e))
+        return (int)e->v;
+    for (uint8_t* p = *(uint8_t**)(f + 0x50); p; p = *(uint8_t**)(p + 0x20))
         if (!_stricmp(cb_name(p + 0x10, a), name))
-            return *(int32_t*)(p + 0x4C);
-    return -1;
+            return (int)qk_val(e, *(int32_t*)(p + 0x4C), 0);
+    return (int)qk_val(e, -1, 1);
 }
 
 static int ob_at(uint8_t* f, const char* name)
@@ -1439,14 +1445,18 @@ static void ob_pose(ObSec* s, uint8_t* leader, int headless)
 
 static int ob_byte(uint8_t* o, const char* n)
 {
+    int hit;
+    QkE* e = qk_at(*(uint8_t**)(o + 0x10), qk_hash(n, 5), &hit);
+    if (hit && qk_good(e))
+        return (int)e->v;
     for (uint8_t* c = *(uint8_t**)(o + 0x10); c; c = *(uint8_t**)(c + 0x40))
         for (uint8_t* p = *(uint8_t**)(c + 0x50); p; p = *(uint8_t**)(p + 0x20))
         {
             char a[80];
             if (!_stricmp(cb_name(p + 0x10, a), n))
-                return *(int32_t*)(p + 0x4C) << 8 | p[0x7A];
+                return (int)qk_val(e, *(int32_t*)(p + 0x4C) << 8 | p[0x7A], 0);
         }
-    return -1;
+    return (int)qk_val(e, -1, 1);
 }
 
 static int ob_bool(uint8_t* o, int bm)
