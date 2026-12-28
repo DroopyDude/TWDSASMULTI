@@ -3,7 +3,7 @@
 Only the newest version of TWDSASMULTI gets fixes, so please update before you report something.
 
 ## Found a security problem?
-Please don't post it publicly. Go to the **Security** tab of this repo and press **Report a vulnerability**, or send DroopyDude a private message on [Discord](https://discord.gg/A5dEg4REcP).
+Please don't post it publicly. Go to the **Security** tab of this repo and press **Report a vulnerability**, or send "droopydudeyt" a private message on [Discord](https://discord.gg/A5dEg4REcP).
 
 Tell me:
 - What the problem is
