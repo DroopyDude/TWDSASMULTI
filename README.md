@@ -8,7 +8,7 @@
 
 <br>
 
-<img src="https://img.shields.io/github/downloads/DroopyDude/TWDSASMULTI/total?style=for-the-badge&color=2ea44f" alt="Downloads">
+<img src="https://img.shields.io/github/downloads/DroopyDude/TWDSASMULTI/Latest/BaseFiles.zip?displayAssetName=false&label=downloads&style=for-the-badge&color=2ea44f" alt="Downloads">
 <img src="https://img.shields.io/github/stars/DroopyDude/TWDSASMULTI?style=for-the-badge&color=e3b341" alt="Stars">
 <img src="https://img.shields.io/github/last-commit/DroopyDude/TWDSASMULTI?style=for-the-badge" alt="Last commit">
 <img src="https://img.shields.io/badge/Platform-PCVR-blue?style=for-the-badge" alt="PCVR">
