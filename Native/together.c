@@ -379,15 +379,10 @@ static void tg_wait(uint8_t* w)
         de_call(x, "SetText", p);
 }
 
-static void tg_see(int now)
-{
-}
-
 static void tg_tip(uint8_t* w)
 {
     if (!w || w == g_tip_on)
         return;
-    tg_see(1);
     if (g_fall_alone && g_is_flat)
     {
         tg_blank(w);
@@ -412,7 +407,7 @@ static void tg_tip(uint8_t* w)
     };
 }
 
-static int g_vr_test, g_early;
+static int g_early;
 
 static void tg_dark(int on)
 {
@@ -438,11 +433,11 @@ static void tg_tips(void)
     static DWORD t;
     static int vw;
     DWORD now = GetTickCount();
-    if (g_solo >= 2 && (!g_is_flat || g_vr_test) && gu_pc())
+    if (g_solo >= 2 && !g_is_flat && gu_pc())
     {
-        if (!g_gu_load && !g_vr_test)
+        if (!g_gu_load)
             de_vr_check(gu_pc());
-        if (!g_gu_load && !g_is_flat | g_vr_test)
+        if (!g_gu_load && !g_is_flat)
         {
             if (st_saved(now) || g_early)
             {
@@ -482,7 +477,6 @@ static void tg_tips(void)
 
 static void tg_screen(void)
 {
-    tg_see(0);
     th_tick();
     tg_tips();
     static uint8_t *w, *ww, *bk;

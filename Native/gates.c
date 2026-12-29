@@ -174,7 +174,7 @@ static void gt_fire(const char* part)
         uint8_t* o = q ? *(uint8_t**)(q + (size_t)(k & 0xFFFF) * 0x18) : NULL;
         if (!o || !obj_live(o) || !cb_is(o, "LevelScriptActor") || actor_world(o) != w)
             continue;
-        for (uint8_t* f = *(uint8_t**)(*(uint8_t**)(o + 0x10) + 0x48); f; f = *(uint8_t**)(f + 0x28))
+        for (uint8_t* f = *(uint8_t**)(*(uint8_t**)(o + 0x10) + 0x48); !CB_BAD(f); f = *(uint8_t**)(f + 0x28))
         {
             if (!gr_name(f, n, 256) || !strstr(n, part))
                 continue;

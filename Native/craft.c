@@ -159,14 +159,14 @@ static int bc_inner(uint8_t* o, const char* a, const char* b)
 {
     char nm[80];
     uint8_t* c = *(uint8_t**)(o + 0x10);
-    for (int i = 0; c && i < 40; i++, c = *(uint8_t**)(c + 0x40))
-        for (uint8_t* p = *(uint8_t**)(c + 0x50); p; p = *(uint8_t**)(p + 0x20))
+    for (int i = 0; !CB_BAD(c) && i < 40; i++, c = *(uint8_t**)(c + 0x40))
+        for (uint8_t* p = *(uint8_t**)(c + 0x50); !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
             if (!strcmp(cb_name(p + 0x10, nm), a))
             {
                 uint8_t* s = *(uint8_t**)(p + 0x78);
                 if (!s || IsBadReadPtr(s, 0x60))
                     return 0;
-                for (uint8_t* q = *(uint8_t**)(s + 0x50); q; q = *(uint8_t**)(q + 0x20))
+                for (uint8_t* q = *(uint8_t**)(s + 0x50); !CB_BAD(q); q = *(uint8_t**)(q + 0x20))
                     if (!strcmp(cb_name(q + 0x10, nm), b))
                         return *(int32_t*)(p + 0x4C) + *(int32_t*)(q + 0x4C);
                 return 0;

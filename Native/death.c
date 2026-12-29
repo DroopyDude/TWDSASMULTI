@@ -38,8 +38,8 @@ static uint8_t* de_find(const char* fn, const char* outer)
 static uint8_t* de_method(uint8_t* obj, const char* name)
 {
     char a[80];
-    uint8_t* c = obj ? *(uint8_t**)(obj + 0x10) : NULL;
-    if (!c)
+    uint8_t* c = CB_BAD(obj) ? NULL : *(uint8_t**)(obj + 0x10);
+    if (CB_BAD(c))
         return NULL;
     int hit;
     QkE* e = qk_at(c, qk_hash(name, 3), &hit);
@@ -52,8 +52,8 @@ static uint8_t* de_method(uint8_t* obj, const char* name)
         if (q && *(uint8_t**)(q + (size_t)(e->fi & 0xFFFF) * 0x18) == e->f && *(uint64_t*)(e->f + 0x18) == e->fn)
             return e->f;
     }
-    for (int i = 0; c && i < 40; i++, c = *(uint8_t**)(c + 0x40))
-        for (uint8_t* f = *(uint8_t**)(c + 0x48); f; f = *(uint8_t**)(f + 0x28))
+    for (int i = 0; !CB_BAD(c) && i < 40; i++, c = *(uint8_t**)(c + 0x40))
+        for (uint8_t* f = *(uint8_t**)(c + 0x48); !CB_BAD(f); f = *(uint8_t**)(f + 0x28))
             if (!_stricmp(cb_name(f, a), name))
             {
                 if (e)
@@ -454,7 +454,7 @@ static void de_vr_check(uint8_t* any)
         return;
     uint8_t on[8] = {0};
     o_PE(any, f, on);
-    int flat = !on[0] && g_fakevr != 1;
+    int flat = !on[0];
     static int said = -1;
     if (flat != said)
     {
@@ -846,7 +846,7 @@ static void de_menu_backup(void)
 static int de_off(uint8_t* f, const char* name)
 {
     char nm[80];
-    for (uint8_t* p = f ? *(uint8_t**)(f + 0x50) : NULL; p; p = *(uint8_t**)(p + 0x20))
+    for (uint8_t* p = f ? *(uint8_t**)(f + 0x50) : NULL; !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
         if (!_stricmp(cb_name(p + 0x10, nm), name))
             return *(int32_t*)(p + 0x4C);
     return -1;
@@ -856,8 +856,8 @@ static int de_bit(uint8_t* o, const char* name, int on)
 {
     char nm[80];
     uint8_t* c = *(uint8_t**)(o + 0x10);
-    for (int i = 0; c && i < 40; i++, c = *(uint8_t**)(c + 0x40))
-        for (uint8_t* p = *(uint8_t**)(c + 0x50); p; p = *(uint8_t**)(p + 0x20))
+    for (int i = 0; !CB_BAD(c) && i < 40; i++, c = *(uint8_t**)(c + 0x40))
+        for (uint8_t* p = *(uint8_t**)(c + 0x50); !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
             if (!_stricmp(cb_name(p + 0x10, nm), name))
             {
                 uint8_t* v = o + *(int32_t*)(p + 0x4C) + p[0x79];

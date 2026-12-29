@@ -1,5 +1,6 @@
 // TWDSASMULTI Source Code. If you wish to sample or use this code in general, you must abide by the GPL-3.0 License rules stated on the provided License.txt, which can be found on the TWDSASMULTI Github page.
 
+static void ss_path(int n, wchar_t* p);
 #define HIST_MAX 7
 
 typedef struct
@@ -307,6 +308,11 @@ static void hist_load(int slot, int i)
     }
     players_dir(slot, pl);
     copy_bins(d, pl, 1);
+    {
+        wchar_t sp[MAX_PATH];
+        ss_path(slot, sp);
+        WritePrivateProfileStringW(L"Server", L"Opening", L"0", sp);
+    }
     plog("Server %d went back to an older save", slot);
 }
 

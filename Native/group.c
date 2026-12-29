@@ -146,7 +146,7 @@ static int gr_find(uint8_t* f, uint8_t* o)
     char* p = strstr(n, "_K2Node_");
     int pl = p ? (int)(p - n) + 8 : l;
     char q[256];
-    for (uint8_t* g = *(uint8_t**)(cls + 0x48); g; g = *(uint8_t**)(g + 0x28))
+    for (uint8_t* g = *(uint8_t**)(cls + 0x48); !CB_BAD(g); g = *(uint8_t**)(g + 0x28))
         if (g != f && gr_name(g, q, 256) && !strncmp(q, n, pl) && strstr(q, "OverlapSignature"))
             e->paired = 1;
     return at;
@@ -390,7 +390,7 @@ static uint8_t* gr_owner(uint64_t fn, uint8_t** out)
         uint8_t* cls = *(uint8_t**)(o + 0x10);
         if (!cls || !gr_name(cls, c, 256) || !gr_level(c) || !cb_is(o, "LevelScriptActor") || actor_world(o) != w)
             continue;
-        for (uint8_t* g = *(uint8_t**)(cls + 0x48); g; g = *(uint8_t**)(g + 0x28))
+        for (uint8_t* g = *(uint8_t**)(cls + 0x48); !CB_BAD(g); g = *(uint8_t**)(g + 0x28))
             if (*(uint64_t*)(g + 0x18) == fn && g[0xB4] == 2 && *(uint16_t*)(g + 0xB6) == 16)
             {
                 *out = g;
@@ -406,6 +406,7 @@ static void up_hear(const char* c, int lvl);
 static void ge_hear(const char* name);
 static void ge_run(void);
 static int ex_do(char k, char** f, int n);
+static void ck_away(uint8_t* c);
 
 static void gr_do(char** f, int n)
 {
@@ -422,7 +423,12 @@ static void gr_do(char** f, int n)
     if (k == 'P')
     {
         if (g_hosting)
-            ck_taken();
+        {
+            if (f[2][0] == '2')
+                ck_away(NULL);
+            else
+                ck_taken();
+        }
         return;
     }
     if (k == 'K')
@@ -1250,12 +1256,12 @@ static void gr_test(const char* a)
     {
         uint8_t* k = de_object(a + 2);
         char n[256];
-        for (uint8_t* s2 = k; s2; s2 = *(uint8_t**)(s2 + 0x40))
+        for (uint8_t* s2 = k; !CB_BAD(s2); s2 = *(uint8_t**)(s2 + 0x40))
         {
             gr_name(s2, n, 256);
             if (!strcmp(n, "Actor") || !strcmp(n, "Object") || !strcmp(n, "Character"))
                 break;
-            for (uint8_t* f = *(uint8_t**)(s2 + 0x48); f; f = *(uint8_t**)(f + 0x28))
+            for (uint8_t* f = *(uint8_t**)(s2 + 0x48); !CB_BAD(f); f = *(uint8_t**)(f + 0x28))
             {
                 char l[700];
                 int at = 0;
@@ -1346,7 +1352,7 @@ static int ge_class(uint8_t* c)
     if (v)
     {
         v = 0;
-        for (uint8_t* s = c; s; s = *(uint8_t**)(s + 0x40))
+        for (uint8_t* s = c; !CB_BAD(s); s = *(uint8_t**)(s + 0x40))
             if (gr_name(s, n, 256) && !strcmp(n, "LevelScriptActor"))
                 v = 1;
     }

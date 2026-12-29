@@ -301,7 +301,7 @@ static void hn_watch(DWORD now)
     static DWORD t;
     static uint8_t* on;
     static float base = 1;
-    if (!kb_vr() && !g_vr_test || now - t < 250)
+    if (!kb_vr() || now - t < 250)
         return;
     t = now;
     uint8_t* h = sc_hand(0);
@@ -349,13 +349,179 @@ static void hn_watch(DWORD now)
     de_call(r, "SetRelativeScale3D", q);
 }
 
+static void hn_loose(uint8_t* me, DWORD now)
+{
+    static struct
+    {
+        uint8_t *o, *h;
+        DWORD t;
+    } c[8];
+
+    static uint8_t* last[2];
+    if (!g_client)
+        return;
+    for (int d = 0; d < 2; d++)
+    {
+        uint8_t* h = hi_hand(me, d);
+        uint8_t* g = h && obj_alive(h) ? hn_ptr(h, "GetGripActor", 0) : NULL;
+        if (g == last[d])
+            continue;
+        uint8_t* o = last[d];
+        last[d] = g;
+        if (!o || !obj_alive(o) || !cb_is(o, "SDIHeldActor"))
+            continue;
+        for (int i = 0; i < 8; i++)
+            if (!c[i].o || now - c[i].t > 6000)
+            {
+                c[i].o = o;
+                c[i].h = h;
+                c[i].t = now;
+                break;
+            }
+    }
+    static int ro;
+    for (int i = 0; i < 8; i++)
+    {
+        uint8_t* o = c[i].o;
+        if (!o)
+            continue;
+        if (!obj_alive(o) || now - c[i].t > 5000 || cb_held_by(o))
+        {
+            c[i].o = NULL;
+            continue;
+        }
+        if (!ro)
+            ro = cb_prop(o, "Role");
+        int own = ro && o[ro] == 3;
+        if (now - c[i].t < (own ? 60u : 1500u))
+            continue;
+        uint8_t* r = hn_root(o);
+        uint8_t* p = r ? de_member(r, "AttachParent") : NULL;
+        if (!p || !obj_alive(p) || *(uint8_t**)(p + 0x20) != c[i].h)
+        {
+            if (now - c[i].t > 1800)
+                c[i].o = NULL;
+            continue;
+        }
+        uint8_t q[16] = {1, 1, 1};
+        de_call(o, "K2_DetachFromActor", q);
+        int card = cb_is(o, "BP_Recipe_C");
+        if (!card)
+        {
+            uint8_t* m = de_member(o, "SimulatePhysicsComponent");
+            uint8_t on[16] = {1};
+            if (m && obj_alive(m))
+                de_call(m, "SetSimulatePhysics", on);
+        }
+        static int said;
+        char a[80];
+        if (said++ < 12)
+            cb_name(*(uint8_t**)(o + 0x10), a);
+        c[i].o = NULL;
+    }
+}
+
+static uint8_t* hn_my[2];
+
+static void hn_note(uint8_t* me)
+{
+    for (int d = 0; d < 2; d++)
+    {
+        uint8_t* h = hi_hand(me, d);
+        uint8_t* it = h ? hn_ptr(h, "GetGripActor", 0) : NULL;
+        hn_my[d] = g_client && !g_solo && it && obj_alive(it) && cb_is(it, "SDIInventoryActor") && !cb_is(it, "Pawn") ? it : NULL;
+    }
+}
+
+static void hn_still(uint8_t* c)
+{
+    if (!c || !obj_alive(c))
+        return;
+    uint8_t p[64] = {0};
+    de_call(c, "SetAllPhysicsLinearVelocity", p);
+    memset(p, 0, 64);
+    de_call(c, "SetAllPhysicsAngularVelocityInDegrees", p);
+}
+
+static void hn_out(void)
+{
+    static struct
+    {
+        uint8_t* o;
+        DWORD t;
+        int out, n;
+    } s[2];
+
+    DWORD now = GetTickCount();
+    for (int d = 0; d < 2; d++)
+    {
+        uint8_t* o = hn_my[d];
+        if (!o)
+        {
+            s[d].o = NULL;
+            continue;
+        }
+        int in = wa_bit(o, "bRepInsideInventory") == 1;
+        if (s[d].o != o)
+        {
+            s[d].o = o;
+            s[d].t = now;
+            s[d].out = in;
+            s[d].n = 0;
+        }
+        if (in)
+        {
+            lm_flag(o, "bRepInsideInventory", 0);
+            uint8_t q[16] = {0};
+            de_call(o, "OnRep_bRepInsideInventory", q);
+            static int said;
+            char n[80];
+            if (said++ < 20)
+                cb_name(*(uint8_t**)(o + 0x10), n);
+        }
+        if (s[d].out && now - s[d].t < 160 && s[d].n++ < 3)
+        {
+            uint8_t* h = hi_hand(gu_pawn(), d);
+            hn_still(hn_root(o));
+            hn_still(h ? de_member(h, "HandMesh") : NULL);
+        }
+    }
+}
+
+static int hn_mine(uint8_t* o, uint8_t* f)
+{
+    if (o != hn_my[0] && o != hn_my[1])
+        return 0;
+    static uint64_t n[2];
+    if (!n[0])
+    {
+        n[0] = gu_name("OnRep_ReplicatedMovement");
+        n[1] = gu_name("OnRep_AttachmentReplication");
+        if (!n[0] || !n[1])
+        {
+            n[0] = 0;
+            return 0;
+        }
+    }
+    uint64_t w = *(uint64_t*)(f + 0x18);
+    if (w != n[0] && w != n[1])
+        return 0;
+    uint8_t* me = gu_pawn();
+    uint8_t* by = cb_held_by(o);
+    if (by && by != me && obj_alive(by) && cb_is(by, "TWDPlayerCharacter"))
+        return 0;
+    return 1;
+}
+
 static void hn_tick(void)
 {
-    vx_spy();
     uint8_t* me = gu_pawn();
     if (!me || !cb_names || !ob_in())
         return;
     DWORD now = GetTickCount();
+    hn_note(me);
+    hn_out();
+    hn_loose(me, now);
     hn_hiss(me, now);
     if (tg_dead(me))
         return;

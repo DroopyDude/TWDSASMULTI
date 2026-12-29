@@ -1,5 +1,8 @@
 // TWDSASMULTI Source Code. If you wish to sample or use this code in general, you must abide by the GPL-3.0 License rules stated on the provided License.txt, which can be found on the TWDSASMULTI Github page.
 
+static int wa_bit(uint8_t* o, const char* n);
+static int tg_dead(uint8_t* c);
+
 static int sc_auto(int players, int item)
 {
     int n = players < 2 ? 2 : players > 5 ? 5 : players;
@@ -550,7 +553,7 @@ static int sc_pose_id(uint8_t* hand, const char* name)
     char a[80];
     uint8_t* f = de_method(hand, "SetHandPose");
     uint8_t* pr = NULL;
-    for (uint8_t* p = f ? *(uint8_t**)(f + 0x50) : NULL; p; p = *(uint8_t**)(p + 0x20))
+    for (uint8_t* p = f ? *(uint8_t**)(f + 0x50) : NULL; !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
         if (!_stricmp(cb_name(p + 0x10, a), "NewPose"))
             pr = p;
     uint8_t* e = pr ? *(uint8_t**)(pr + 0x78) : NULL;
@@ -1395,7 +1398,7 @@ static void sc_point(void)
 static int sc_kind(uint8_t* c)
 {
     char nm[80];
-    for (int i = 0; c && i < 40; i++, c = *(uint8_t**)(c + 0x40))
+    for (int i = 0; !CB_BAD(c) && i < 40; i++, c = *(uint8_t**)(c + 0x40))
     {
         cb_name(c, nm);
         if (!strcmp(nm, "TWDWalkerAICharacter"))
@@ -1646,6 +1649,33 @@ static void sc_rows(uint8_t* sm)
         }
         sc_r[s].wrote = w;
         all++;
+    }
+}
+
+static void sc_undo(uint8_t* sm)
+{
+    if (!sc_rn)
+        return;
+    uint8_t* t = de_member(sm, "SpawnCommandTable");
+    if (!t || !obj_alive(t))
+        return;
+    uint8_t* d = *(uint8_t**)(t + 0x30);
+    int n = *(int32_t*)(t + 0x38), b = 0;
+    if (!d || n < 1 || n > 500 || IsBadReadPtr(d, (size_t)n * 0x18))
+        return;
+    for (int i = 0; i < n; i++)
+    {
+        uint8_t* r = *(uint8_t**)(d + i * 0x18 + 8);
+        if (!r || IsBadReadPtr(r, 0x30))
+            continue;
+        for (int j = 0; j < sc_rn; j++)
+            if (sc_r[j].at == r && sc_r[j].tag == *(int32_t*)(r + 8) && sc_r[j].wrote == *(int32_t*)(r + 0x18) &&
+                sc_r[j].base != sc_r[j].wrote)
+            {
+                *(int32_t*)(r + 0x18) = sc_r[j].wrote = sc_r[j].base;
+                b++;
+                break;
+            }
     }
 }
 
@@ -1910,7 +1940,8 @@ static void sc_reset(void)
 
 static void sc_event(uint8_t* o)
 {
-    if (!g_hosting || g_solo || !cb_names || o == sc_done)
+    int sp = !g_hosting || g_solo;
+    if ((sp && !sc_rn) || !cb_names || o == sc_done)
         return;
     uint8_t* c = *(uint8_t**)(o + 0x10);
     unsigned h = (unsigned)(((uintptr_t)c >> 5) * 2654435761u) >> 22;
@@ -1922,7 +1953,10 @@ static void sc_event(uint8_t* o)
     if (!sc_c[h].is)
         return;
     sc_done = o;
-    sc_rows(o);
+    if (sp)
+        sc_undo(o);
+    else
+        sc_rows(o);
 }
 
 static void sc_string(uint8_t* text, char* out, int n)

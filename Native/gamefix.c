@@ -485,6 +485,8 @@ static void gx_tent(uint8_t* me)
     }
 }
 
+static void ec_lock(uint8_t* e, int k, int on);
+
 static void gx_echo(uint8_t* me)
 {
     static uint8_t* lv;
@@ -552,7 +554,9 @@ static void gx_echo(uint8_t* me)
         de_call(lv, "EchoPlacesVisit1A", w);
         return;
     }
-    if (d > 4 && d < 110)
+    if (!g_client && pose && d < 110)
+        ec_lock(e, 0, 1);
+    if (!g_client && d > 4 && d < 110)
     {
         uint8_t* f = de_method(e, "K2_SetActorLocationAndRotation");
         if (!f)

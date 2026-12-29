@@ -20,6 +20,9 @@ static void h_Signif(void* ctx, void* stack, void* res)
 
 static void wa_views(void);
 static void wa_every(void);
+static void wa_fall(void);
+static void wa_blade(void);
+static void wa_pace(void);
 static int wa_unwound(int all);
 static int g_wa_clean;
 
@@ -29,6 +32,9 @@ static void wa_tick(void)
         wa_unwound(0);
     wa_views();
     wa_every();
+    wa_fall();
+    wa_blade();
+    wa_pace();
     static DWORD t;
     DWORD now = GetTickCount();
     if (now - t < 2000)
@@ -58,8 +64,8 @@ static int wa_bit(uint8_t* o, const char* n)
     QkE* e = qk_at(*(uint8_t**)(o + 0x10), qk_hash(n, 6), &hit);
     if (hit && qk_good(e))
         return e->v < 0 ? -1 : (o[e->v >> 8] & (e->v & 255)) != 0;
-    for (uint8_t* c = *(uint8_t**)(o + 0x10); c; c = *(uint8_t**)(c + 0x40))
-        for (uint8_t* p = *(uint8_t**)(c + 0x50); p; p = *(uint8_t**)(p + 0x20))
+    for (uint8_t* c = *(uint8_t**)(o + 0x10); !CB_BAD(c); c = *(uint8_t**)(c + 0x40))
+        for (uint8_t* p = *(uint8_t**)(c + 0x50); !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
             if (!strcmp(cb_name(p + 0x10, a), n))
             {
                 int64_t v = qk_val(e, (int64_t)(*(int32_t*)(p + 0x4C) + p[0x79]) << 8 | p[0x7A], 0);
@@ -337,37 +343,500 @@ static int wa_unwound(int all)
     return n;
 }
 
-static void wa_hands(void)
+static int wa_down(uint8_t* o)
 {
+    uint8_t* f = de_method(o, "StartRagdoll");
+    if (!f)
+        return 0;
+    _Alignas(16) uint8_t p[256] = {0};
+    int n = 0, said = 0;
+    char a[80];
+    static int once;
+    if (!once)
+        said = once = 1;
+    for (uint8_t* q = *(uint8_t**)(f + 0x50); q && n < 7; q = *(uint8_t**)(q + 0x20), n++)
+    {
+        int at = *(int32_t*)(q + 0x4C);
+        uint64_t k = **(uint64_t**)(q + 8);
+        uint8_t t[0x20] = {0};
+        memcpy(t + 0x18, &k, 8);
+        cb_name(t, a);
+        if (n == 2 || n == 5)
+        {
+            if (!strncmp(a, "Float", 5))
+                *(float*)(p + at) = -1;
+            else if (!strncmp(a, "Int", 3))
+                *(int32_t*)(p + at) = -1;
+        }
+    }
+    o_PE(o, f, p);
+    return 1;
+}
+
+static void wa_fall(void)
+{
+    static struct
+    {
+        uint8_t* o;
+        DWORD t;
+        int n;
+    } d[48];
+
+    static DWORD t;
+    DWORD now = GetTickCount();
+    if (now - t < 120 || !cb_names || (!g_hosting && !g_client) || g_solo)
+        return;
+    t = now;
     uint8_t* me = gu_pawn();
     if (!me)
         return;
-    for (int i = 0; i < g_skn[SK_SYNC]; i++)
+    uint8_t* w = actor_world(me);
+    for (int k = 0; k < 2; k++)
     {
-        uint8_t* s = g_sk[SK_SYNC][i];
-        if (!obj_alive(s) || de_member(s, "OwnerChar") != me)
-            continue;
-        int h = cb_prop(s, "HeadT"), l = cb_prop(s, "HandLT"), r = cb_prop(s, "HandRT");
-        if (!h || !l || !r)
+        int s = k ? SK_NPC : SK_WALKER;
+        for (int i = 0; i < g_skn[s]; i++)
         {
-            return;
+            uint8_t* o = g_sk[s][i];
+            if (!obj_alive(o) || actor_world(o) != w || cb_is(o, "TWDPlayerCharacter") || !tg_dead(o))
+                continue;
+            uint8_t* c = de_member(o, "CapsuleComponent");
+            uint8_t* m = de_member(o, "Mesh");
+            uint8_t q[16] = {0};
+            if (!c || !m || !obj_alive(c) || !obj_alive(m) || !de_call(c, "GetCollisionEnabled", q) || !q[0])
+                continue;
+            int j = -1;
+            for (int x = 0; x < 48; x++)
+                if (d[x].o == o)
+                    j = x;
+            for (int x = 0; x < 48 && j < 0; x++)
+                if (!d[x].o || now - d[x].t > 20000)
+                {
+                    j = x;
+                    d[x].o = o;
+                    d[x].t = now;
+                    d[x].n = 0;
+                }
+            if (j < 0)
+                continue;
+            if (now - d[j].t < 250 || d[j].n > 2)
+                continue;
+            static const char* const up[3] = {"IsRagdollActive", "IsRagdollQueued", "IsRagdollAnimationActive"};
+            int busy = 0;
+            for (int x = 0; x < 3; x++)
+            {
+                uint8_t r[16] = {0};
+                if (de_call(o, up[x], r) && r[0])
+                    busy = 1 + x;
+            }
+            if (busy == 2 || busy == 3 && now - d[j].t < 2500)
+                continue;
+            d[j].n++;
+            if (busy != 1)
+                wa_down(o);
+            memset(q, 0, 16);
+            de_call(c, "SetCollisionEnabled", q);
+            uint8_t r[16] = {0};
+            de_call(o, "IsRagdollActive", r);
+            static int said;
+            char a[80];
+            if (said++ < 20)
+                cb_name(o, a);
         }
-        float *H = (float*)(s + h) + 4, *L = (float*)(s + l) + 4, *R = (float*)(s + r) + 4;
     }
 }
 
-static void wa_watch(void)
+static void wa_blade1(uint8_t* o)
 {
-    static DWORD t;
-    DWORD now = GetTickCount();
-    if (!g_wa_watch || now - t < 500)
+    static int st, cp;
+    static uint8_t* cl;
+    if (!o || !obj_alive(o) || !cb_is(o, "TWDWeaponActor"))
         return;
-    t = now;
-    g_wa_watch--;
-    wa_hands();
+    if (!st)
+    {
+        st = cb_prop(o, "RepStabState");
+        cp = cb_prop(o, "CurrentStabCapsule");
+        if (!st || !cp)
+        {
+            st = 0;
+            return;
+        }
+    }
+    if (!o[st] || *(uint8_t**)(o + cp))
+        return;
+    if (!cl)
+    {
+        cl = de_object("TWDWeaponHitCapsuleComponent");
+        if (!cl)
+            return;
+    }
+    uint8_t* f = de_method(o, "GetComponentByClass");
+    if (!f)
+        return;
+    uint8_t p[64] = {0};
+    *(uint8_t**)p = cl;
+    o_PE(o, f, p);
+    uint8_t* c = *(uint8_t**)(p + *(uint16_t*)(f + 0xB8));
+    if (!c || !obj_alive(c))
+        return;
+    *(uint8_t**)(o + cp) = c;
+    static int said;
+    char a[80];
+    if (said++ < 10)
+        cb_name(o, a);
+}
+
+static void wa_blade(void)
+{
+    if (!cb_names || (!g_hosting && !g_client) || g_solo || !gu_pawn())
+        return;
+    static int l, r;
+    for (int i = 0; i < g_skn[SK_SYNC]; i++)
+    {
+        uint8_t* y = g_sk[SK_SYNC][i];
+        if (!obj_alive(y) || de_member(y, "Owner") == gu_pc())
+            continue;
+        if (!r)
+        {
+            l = cb_prop(y, "ItemL");
+            r = cb_prop(y, "ItemR");
+            if (!l || !r)
+            {
+                r = 0;
+                return;
+            }
+        }
+        wa_blade1(*(uint8_t**)(y + l));
+        wa_blade1(*(uint8_t**)(y + r));
+    }
+    static DWORD t;
+    DWORD n = GetTickCount();
+    if (n - t < 100)
+        return;
+    t = n;
+    for (int i = 0; i < g_skn[SK_PROP]; i++)
+        wa_blade1(g_sk[SK_PROP][i]);
+}
+
+typedef struct
+{
+    uint8_t* o;
+    float p[8][2], v[2];
+    DWORD t[8], last;
+    int n;
+} WaPc;
+
+static WaPc wa_pc[96];
+static void (*o_WalkAnim)(uint8_t*, float);
+
+static void h_WalkAnim(uint8_t* an, float dt)
+{
+    if (g_client && an && GetCurrentThreadId() == g_main_tid)
+    {
+        uint8_t *o = *(uint8_t**)(an + 0xB60), *mv = *(uint8_t**)(an + 0xB68);
+        if (o && mv)
+            for (int j = 0; j < 96; j++)
+                if (wa_pc[j].o == o)
+                {
+                    if (GetTickCount() - wa_pc[j].last < 1500)
+                    {
+                        float* v = (float*)(mv + 0x27C);
+                        v[0] = wa_pc[j].v[0];
+                        v[1] = wa_pc[j].v[1];
+                        v[2] = 0;
+                    }
+                    break;
+                }
+    }
+    o_WalkAnim(an, dt);
+}
+
+static struct
+{
+    uint8_t* ai;
+    uint8_t* who;
+    DWORD since, seen;
+} wt_g[256];
+
+static int (*o_WtPick)(uint8_t*, uint8_t*);
+static int wt_calls, wt_flips;
+
+static float* wt_loc(uint8_t* a)
+{
+    uint8_t* r = *(uint8_t**)(a + 0x138);
+    return r ? (float*)(r + 0x1E0) : NULL;
+}
+
+static uint8_t* wt_brain(uint8_t* w)
+{
+    static int oc;
+    if (!oc)
+        oc = cb_prop(w, "Controller");
+    uint8_t* ai = oc ? *(uint8_t**)(w + oc) : NULL;
+    return ai && obj_alive(ai) && cb_is(ai, "TWDAIController") ? ai : NULL;
+}
+
+static float wt_gap(const float* a, const float* b)
+{
+    float x = a[0] - b[0], y = a[1] - b[1], z = (a[2] - b[2]) * 1.5f;
+    return sqrtf(x * x + y * y + z * z);
+}
+
+static int wt_busy(uint8_t* w)
+{
+    return *(int32_t*)(w + 0x31C8) > 0 || *(int32_t*)(w + 0x31A8) > 0;
+}
+
+static int wt_crowd(uint8_t* w, uint8_t* p, float mine)
+{
+    float* z = wt_loc(p);
+    int n = 0;
+    if (!z)
+        return 0;
+    for (int i = 0; i < g_skn[SK_WALKER] && n < 3; i++)
+    {
+        uint8_t* o = g_sk[SK_WALKER][i];
+        if (o == w || !obj_alive(o))
+            continue;
+        float* c = wt_loc(o);
+        if (!c)
+            continue;
+        float d = wt_gap(c, z);
+        if (d > 260 || (d >= mine && !wt_busy(o)))
+            continue;
+        uint8_t* ai = wt_brain(o);
+        if (!ai || *(uint8_t**)(ai + 0x450) != p || vt_f(o, "GetHealthValue") <= 0)
+            continue;
+        n++;
+    }
+    return n;
+}
+
+static int h_WtPick(uint8_t* ai, uint8_t* list)
+{
+    int r = o_WtPick(ai, list);
+    if (!g_hosting || g_solo || r < 0 || GetCurrentThreadId() != g_main_tid)
+        return r;
+    wt_calls++;
+    uint8_t* w = *(uint8_t**)(ai + 0x290);
+    uint8_t* e = *(uint8_t**)list;
+    int n = *(int32_t*)(list + 8);
+    if (!w || !e || r >= n || !obj_alive(w))
+        return r;
+    float* me = wt_loc(w);
+    if (!me)
+        return r;
+    uint8_t* l[8];
+    int np = cb_players(w, l);
+    if (np < 2)
+        return r;
+    int in = 0;
+    for (int i = 0; i < np; i++)
+        if (l[i] == *(uint8_t**)(e + r * 0x38))
+            in = 1;
+    if (!in)
+        return r;
+    DWORD now = GetTickCount();
+    int k = -1, old = 0;
+    for (int i = 0; i < 256; i++)
+    {
+        if (wt_g[i].ai == ai)
+        {
+            k = i;
+            break;
+        }
+        if (now - wt_g[i].seen > now - wt_g[old].seen)
+            old = i;
+    }
+    if (k < 0)
+    {
+        k = old;
+        memset(&wt_g[k], 0, sizeof wt_g[k]);
+        wt_g[k].ai = ai;
+    }
+    if (now - wt_g[k].seen > 6000)
+        wt_g[k].who = NULL;
+    wt_g[k].seen = now;
+    float need = *(float*)(g_base + 0x63C5128), gap[8];
+    int at[8], cur = -1;
+    for (int i = 0; i < np; i++)
+    {
+        at[i] = -1;
+        float* z = wt_loc(l[i]);
+        if (!z || !obj_alive(l[i]))
+            continue;
+        int was = l[i] == wt_g[k].who;
+        for (int j = 0; j < n; j++)
+        {
+            uint8_t* q = e + j * 0x38;
+            if (*(uint8_t**)q == l[i] && *(float*)(q + 8) > need && *(float*)(q + 0x1C) <= (was ? 1.5f : 0.f))
+            {
+                at[i] = j;
+                break;
+            }
+        }
+        gap[i] = wt_gap(me, z);
+        if (was && at[i] >= 0)
+            cur = i;
+    }
+    if (cur >= 0 && (gap[cur] < 150 || wt_busy(w)))
+        return at[cur];
+    int best = -1, any = -1, full[8] = {0};
+    for (int i = 0; i < np; i++)
+    {
+        if (at[i] < 0)
+            continue;
+        if (any < 0 || gap[i] < gap[any])
+            any = i;
+        full[i] = wt_crowd(w, l[i], gap[i]) >= 2;
+        if (!full[i] && (best < 0 || gap[i] < gap[best]))
+            best = i;
+    }
+    if (best < 0)
+        best = cur >= 0 ? cur : any;
+    if (best < 0)
+        return r;
+    if (cur >= 0 && best != cur && (now - wt_g[k].since < 1500 || (!full[cur] && gap[best] > gap[cur] * .75f - 40)))
+        best = cur;
+    if (l[best] != wt_g[k].who)
+    {
+        wt_flips++;
+        wt_g[k].who = l[best];
+        wt_g[k].since = now;
+    }
+    return at[best];
+}
+
+static void wa_hook(void)
+{
+    static const uint8_t wp[18] = {0x48, 0x8B, 0xC4, 0x55, 0x56, 0x41, 0x54, 0x41, 0x55,
+                                   0x41, 0x56, 0x48, 0x81, 0xEC, 0x80, 0x00, 0x00, 0x00};
+    hook_fn("WalkerPick", 0x1EE59D0, wp, sizeof wp, (void*)h_WtPick, (void**)&o_WtPick);
+    static const uint8_t b[15] = {0x40, 0x53, 0x48, 0x81, 0xEC, 0x80, 0x00, 0x00, 0x00, 0x44, 0x0F, 0x29, 0x44, 0x24, 0x50};
+    hook_fn("WalkersOfOthers", 0x1F616A0, b, 15, (void*)h_WalkAnim, (void**)&o_WalkAnim);
+}
+
+static void wa_pace(void)
+{
+    WaPc* l = wa_pc;
+    static int ve, ag;
+    if (!g_client || !cb_names)
+        return;
     uint8_t* me = gu_pawn();
     if (!me)
         return;
-    uint8_t* l[8];
-    cb_players(me, l);
+    uint8_t* w = actor_world(me);
+    DWORD now = GetTickCount();
+    uint8_t* pl[8];
+    int pn = -1;
+    for (int k = 0; k < 2; k++)
+        for (int i = 0; i < g_skn[k ? SK_NPC : SK_WALKER]; i++)
+        {
+            uint8_t* o = g_sk[k ? SK_NPC : SK_WALKER][i];
+            if (!obj_alive(o) || actor_world(o) != w)
+                continue;
+            float* z = wa_loc(o);
+            uint8_t* mv = de_member(o, "CharacterMovement");
+            if (!z || !mv || !obj_alive(mv))
+                continue;
+            if (!ve)
+            {
+                ve = cb_prop(mv, "Velocity");
+                if (!ve)
+                    return;
+            }
+            int e = -1, f = -1;
+            for (int j = 0; j < 96; j++)
+            {
+                if (l[j].o == o)
+                {
+                    e = j;
+                    break;
+                }
+                if (f < 0 && (!l[j].o || now - l[j].last > 5000))
+                    f = j;
+            }
+            if (e < 0)
+            {
+                if (f < 0)
+                    continue;
+                e = f;
+                memset(&l[e], 0, sizeof l[e]);
+                l[e].o = o;
+            }
+            WaPc* c = &l[e];
+            if (c->n && now - c->last > 1000)
+                c->n = 0;
+            c->last = now;
+            if (!c->n || now - c->t[0] >= 45)
+            {
+                memmove(c->p[1], c->p[0], sizeof c->p[0] * 7);
+                memmove(&c->t[1], &c->t[0], sizeof c->t[0] * 7);
+                c->p[0][0] = z[0];
+                c->p[0][1] = z[1];
+                c->t[0] = now;
+                if (c->n < 8)
+                    c->n++;
+                int b = c->n - 1;
+                float g[2] = {0, 0};
+                if (b > 1 && c->t[0] != c->t[b])
+                {
+                    float s = 1000.f / (c->t[0] - c->t[b]);
+                    g[0] = (c->p[0][0] - c->p[b][0]) * s;
+                    g[1] = (c->p[0][1] - c->p[b][1]) * s;
+                }
+                float q = sqrtf(g[0] * g[0] + g[1] * g[1]);
+                if (q > 700 || q < 6)
+                    g[0] = g[1] = 0;
+                c->v[0] += (g[0] - c->v[0]) * .5f;
+                c->v[1] += (g[1] - c->v[1]) * .5f;
+                if (fabsf(c->v[0]) + fabsf(c->v[1]) < 4)
+                    c->v[0] = c->v[1] = 0;
+            }
+            if (fo_flag(mv, "IsComponentTickEnabled") == 1)
+                continue;
+            float* v = (float*)(mv + ve);
+            v[0] = c->v[0];
+            v[1] = c->v[1];
+            v[2] = 0;
+            if (k)
+                continue;
+            uint8_t* ms = de_member(o, "Mesh");
+            uint8_t* an = ms && obj_alive(ms) ? de_member(ms, "AnimScriptInstance") : NULL;
+            if (!an || !obj_alive(an))
+                continue;
+            if (!ag)
+            {
+                ag = ob_byte(an, "bIsAggro");
+                if (ag < 0)
+                    ag = 0;
+                if (!ag)
+                    continue;
+                ag >>= 8;
+            }
+            if (!cb_is(an, "TWDAnimInstanceWalker"))
+                continue;
+            if (pn < 0)
+            {
+                pn = cb_players(me, pl);
+                if (!pn)
+                {
+                    pl[0] = me;
+                    pn = 1;
+                }
+            }
+            float best = 1e9f, sp = sqrtf(v[0] * v[0] + v[1] * v[1]), to = 0;
+            for (int j = 0; j < pn; j++)
+            {
+                float* q = wa_loc(pl[j]);
+                if (!q || tg_dead(pl[j]))
+                    continue;
+                float x = q[0] - z[0], y = q[1] - z[1], d = sqrtf(x * x + y * y);
+                if (d < best)
+                {
+                    best = d;
+                    to = d > 1 && sp > 1 ? (x * v[0] + y * v[1]) / (d * sp) : 0;
+                }
+            }
+            an[ag] = !tg_dead(o) && (sp > 105 || (best < 260) || (best < 1500 && sp > 40 && to > .8f));
+        }
 }

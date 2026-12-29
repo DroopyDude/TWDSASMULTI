@@ -127,7 +127,7 @@ static void lf_doors(uint8_t* me, uint8_t* w)
     if (!z || z[2] < 13100)
         return;
     int say = 0;
-    if (tw_mode == 2)
+    if (rd_visit == 1)
         return;
     if (!lf_open && el_end >= 2 && g_is_flat && fabsf(z[0] - lf_s[0][0]) < 260 && fabsf(z[1] - lf_s[0][1]) < 160)
     {

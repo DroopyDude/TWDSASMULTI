@@ -295,8 +295,12 @@ static int st_browse(const wchar_t* map, int listen, int menu)
         g_host_next = 0;
         if (!g_solo && opening_get())
         {
-            st_begin(1);
-            return 0;
+            if (wcsstr(map, L"Prologue") || wcsstr(map, L"FQ_Hotel") || wcsstr(map, L"Tutorial"))
+            {
+                st_begin(1);
+                return 0;
+            }
+            opening_set(0);
         }
         if (g_solo)
         {

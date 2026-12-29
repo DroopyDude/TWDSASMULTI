@@ -1,13 +1,25 @@
 // TWDSASMULTI Source Code. If you wish to sample or use this code in general, you must abide by the GPL-3.0 License rules stated on the provided License.txt, which can be found on the TWDSASMULTI Github page.
 
+static float hn_gap(const float* a, const float* b);
+static uint8_t* hn_ptr(uint8_t* o, const char* fn, int arg);
+static void cl_tick(uint8_t* me);
+static void cl_one(uint8_t* o, uint8_t* me);
+static void cl_hold(uint8_t* o);
+
 typedef struct
 {
     uint8_t* o;
-    ObT raw[3], shown[3], from[3];
+    ObT raw[3], shown[3], from[3], aim[3];
+    ObT put[3];
+    float off[2], by[2], at[3], rot[3], walk;
+    int stand;
+    LARGE_INTEGER bt;
     int ok, tick;
     LARGE_INTEGER t;
     double gap;
-    DWORD hide;
+    DWORD hide, kt;
+    int kn;
+    HiTf k[2];
 } SmP;
 
 static SmP sm_p[8];
@@ -56,6 +68,20 @@ static SmP* sm_slot(uint8_t* o)
     return NULL;
 }
 
+static void sm_grip(SmP* p);
+static void sm_real(SmP* p);
+
+static void sm_put(SmP* p)
+{
+    for (int j = 0; j < 3; j++)
+    {
+        p->put[j] = p->shown[j];
+        p->put[j].t[0] += p->by[0];
+        p->put[j].t[1] += p->by[1];
+        memcpy(p->o + sm_off[j], &p->put[j], sizeof(ObT));
+    }
+}
+
 static void sm_pose(SmP* p, const LARGE_INTEGER* now)
 {
     ObT* v[3];
@@ -63,7 +89,8 @@ static void sm_pose(SmP* p, const LARGE_INTEGER* now)
     for (int j = 0; j < 3; j++)
     {
         v[j] = (ObT*)(p->o + sm_off[j]);
-        if (memcmp(v[j], &p->raw[j], 28) && memcmp(v[j], &p->shown[j], 28))
+        if (memcmp(v[j]->q, p->raw[j].q, 16) && memcmp(v[j]->q, p->put[j].q, 16) ||
+            memcmp(v[j]->t, p->raw[j].t, 12) && memcmp(v[j]->t, p->put[j].t, 12))
             fresh = 1;
     }
     if (!p->ok || fresh)
@@ -73,8 +100,15 @@ static void sm_pose(SmP* p, const LARGE_INTEGER* now)
         for (int j = 0; j < 3; j++)
         {
             ObT was = p->raw[j];
-            if (memcmp(v[j], &p->shown[j], 28))
+            if (!p->ok)
                 memcpy(&p->raw[j], v[j], sizeof(ObT));
+            else
+            {
+                if (memcmp(v[j]->q, p->put[j].q, 16))
+                    memcpy(p->raw[j].q, v[j]->q, 16);
+                if (memcmp(v[j]->t, p->put[j].t, 12))
+                    memcpy(p->raw[j].t, v[j]->t, 12);
+            }
             if (sm_far(&p->raw[j], &p->shown[j]) > 200.f * 200.f)
                 jump = 1;
             (void)was;
@@ -85,19 +119,40 @@ static void sm_pose(SmP* p, const LARGE_INTEGER* now)
             ms = 120;
         p->gap = p->ok && p->gap > 0 ? p->gap * .8 + ms * .2 : 33;
         p->t = *now;
+        sm_grip(p);
         if (jump)
-            memcpy(p->shown, p->raw, sizeof p->raw);
+            memcpy(p->shown, p->aim, sizeof p->aim);
         memcpy(p->from, p->shown, sizeof p->from);
         p->ok = 1;
+    }
+    else
+    {
+        ObT was[3];
+        memcpy(was, p->aim, sizeof was);
+        sm_grip(p);
+        int mv = 0;
+        for (int j = 1; j < 3; j++)
+        {
+            float e = 0;
+            for (int c = 0; c < 4; c++)
+                e += was[j].q[c] * p->aim[j].q[c];
+            if (sm_far(&was[j], &p->aim[j]) > .04f || fabsf(e) < .99995f)
+                mv = 1;
+        }
+        if (mv)
+        {
+            memcpy(p->from, p->shown, sizeof p->from);
+            p->t = *now;
+        }
     }
     double k = (now->QuadPart - p->t.QuadPart) * 1000. / sm_f.QuadPart / (p->gap * 1.15 + 2);
     if (k > 1)
         k = 1;
     for (int j = 0; j < 3; j++)
     {
-        sm_mix(&p->from[j], &p->raw[j], (float)k, &p->shown[j]);
-        memcpy(v[j], &p->shown[j], sizeof(ObT));
+        sm_mix(&p->from[j], &p->aim[j], (float)k, &p->shown[j]);
     }
+    sm_put(p);
 }
 
 static void sm_raw(void)
@@ -109,9 +164,11 @@ static void sm_raw(void)
             continue;
         for (int j = 0; j < 3; j++)
         {
-            uint8_t* v = p->o + sm_off[j];
-            if (!memcmp(v, &p->shown[j], 28))
-                memcpy(v, &p->raw[j], sizeof(ObT));
+            ObT* v = (ObT*)(p->o + sm_off[j]);
+            if (!memcmp(v->q, p->put[j].q, 16))
+                memcpy(v->q, p->raw[j].q, 16);
+            if (!memcmp(v->t, p->put[j].t, 12))
+                memcpy(v->t, p->raw[j].t, 12);
         }
     }
 }
@@ -188,7 +245,7 @@ static void sm_cover(uint8_t* o, uint8_t* pw, uint8_t* me)
     static SmA l;
     int n = sm_kids(pw, &l);
     for (int i = 0; i < n; i++)
-        if (l.d[i] && l.d[i] != o && obj_alive(l.d[i]))
+        if (l.d[i] && l.d[i] != o && obj_alive(l.d[i]) && !cb_is(l.d[i], "Pawn"))
             sm_hide(l.d[i]);
     float *b = wa_loc(pw), *c = wa_loc(me);
     if (!b || !c)
@@ -233,11 +290,23 @@ static int sm_patch(uint8_t* o)
     }
     if (!memcmp(s + 3768, go, 5))
         return 1;
+    static const uint8_t put[5] = {0x06, 0xD0, 0x05, 0x00, 0x00};
+    static const int pa[4] = {839, 4541, 2658, 3261};
+    static const uint8_t past[2][5] = {{0x06, 0xCE, 0x0A, 0x00, 0x00}, {0x06, 0x29, 0x0D, 0x00, 0x00}};
+    for (int i = 0; i < 4; i++)
+        if (s[pa[i]] != s[839] || i < 2 && s[pa[i] - 14] != 0x07)
+        {
+            return 2;
+        }
     if (memcmp(s + 7090, end, 5) || s[3768] != 0x0F || s[7095] != 0x04)
     {
         return 2;
     }
     memcpy(s + 3768, go, 5);
+    for (int i = 0; i < 2; i++)
+        memcpy(s + pa[i], put, 5);
+    for (int i = 0; i < 2; i++)
+        memcpy(s + pa[i + 2], past[i], 5);
     return 1;
 }
 
@@ -253,6 +322,233 @@ static void sm_back(const HiTf* a, const HiTf* b, HiTf* o)
         o->p[i] /= s;
         o->s[i] = a->s[i] / s;
     }
+}
+
+static int pm_frame(const float* w, const float* i, const float* m, const float* k, HiTf* o)
+{
+    float x[3], y[3], z[3];
+    for (int j = 0; j < 3; j++)
+    {
+        x[j] = m[j] - w[j];
+        y[j] = i[j] - k[j];
+        o->p[j] = w[j] * .5f + (i[j] + k[j]) * .25f;
+    }
+    float l = v_len(x);
+    if (l < 1)
+        return 0;
+    for (int j = 0; j < 3; j++)
+        x[j] /= l;
+    float d = v_dot(x, y);
+    for (int j = 0; j < 3; j++)
+        y[j] -= x[j] * d;
+    l = v_len(y);
+    if (l < .5f)
+        return 0;
+    for (int j = 0; j < 3; j++)
+        y[j] /= l;
+    z[0] = x[1] * y[2] - x[2] * y[1];
+    z[1] = x[2] * y[0] - x[0] * y[2];
+    z[2] = x[0] * y[1] - x[1] * y[0];
+    float t = x[0] + y[1] + z[2], q[4];
+    if (t > 0)
+    {
+        float s = sqrtf(t + 1) * 2;
+        q[3] = s / 4;
+        q[0] = (y[2] - z[1]) / s;
+        q[1] = (z[0] - x[2]) / s;
+        q[2] = (x[1] - y[0]) / s;
+    }
+    else if (x[0] > y[1] && x[0] > z[2])
+    {
+        float s = sqrtf(1 + x[0] - y[1] - z[2]) * 2;
+        q[3] = (y[2] - z[1]) / s;
+        q[0] = s / 4;
+        q[1] = (y[0] + x[1]) / s;
+        q[2] = (z[0] + x[2]) / s;
+    }
+    else if (y[1] > z[2])
+    {
+        float s = sqrtf(1 + y[1] - x[0] - z[2]) * 2;
+        q[3] = (z[0] - x[2]) / s;
+        q[0] = (y[0] + x[1]) / s;
+        q[1] = s / 4;
+        q[2] = (z[1] + y[2]) / s;
+    }
+    else
+    {
+        float s = sqrtf(1 + z[2] - x[0] - y[1]) * 2;
+        q[3] = (x[1] - y[0]) / s;
+        q[0] = (z[0] + x[2]) / s;
+        q[1] = (z[1] + y[2]) / s;
+        q[2] = s / 4;
+    }
+    memcpy(o->q, q, 16);
+    o->s[0] = o->s[1] = o->s[2] = 1;
+    o->p[3] = o->s[3] = 0;
+    return 1;
+}
+
+static int pm_own(int d, HiTf* o)
+{
+    ObT x[4];
+    static const int k[4] = {0, 1, 4, 10};
+    if (!vb_rig(d))
+        return 0;
+    for (int i = 0; i < 4; i++)
+        if (!vb_r[d].have[k[i]] || !ob_sock_w(vb_r[d].rig, vb_r[d].b[k[i]], &x[i]))
+            return 0;
+    return pm_frame(x[0].t, x[1].t, x[2].t, x[3].t, o);
+}
+
+static int pm_av(uint8_t* av, int d, HiTf* o)
+{
+    static const char* const n[2][4] = {{"hand_l", "index_01_l", "middle_01_l", "pinky_01_l"},
+                                        {"hand_r", "index_01_r", "middle_01_r", "pinky_01_r"}};
+    ObT x[4];
+    for (int i = 0; i < 4; i++)
+        if (!ob_sock_w(av, gu_name(n[d][i]), &x[i]))
+            return 0;
+    return pm_frame(x[0].t, x[1].t, x[2].t, x[3].t, o);
+}
+
+static void sm_join(const HiTf* a, const HiTf* b, HiTf* o)
+{
+    HiTf r;
+    memset(&r, 0, sizeof r);
+    float v[3];
+    hi_mul(b->q, a->q, r.q);
+    for (int i = 0; i < 3; i++)
+        v[i] = a->p[i] * b->s[i];
+    hi_turn(b->q, v, 0, r.p);
+    for (int i = 0; i < 3; i++)
+    {
+        r.p[i] += b->p[i];
+        r.s[i] = a->s[i] * b->s[i];
+    }
+    *o = r;
+}
+
+static void sm_turn(const float* v, float* q)
+{
+    float p = v[0] * .00872665f, y = v[1] * .00872665f, l = v[2] * .00872665f, sp = sinf(p), cp = cosf(p), sy = sinf(y), cy = cosf(y),
+          sr = sinf(l), cr = cosf(l);
+    q[0] = cr * sp * sy - sr * cp * cy;
+    q[1] = -cr * sp * cy - sr * cp * sy;
+    q[2] = cr * cp * sy - sr * sp * cy;
+    q[3] = cr * cp * cy + sr * sp * sy;
+}
+
+static int sm_sent_at(uint8_t* h, const HiTf* item, HiTf* o)
+{
+    memset(o, 0, sizeof *o);
+    o->s[0] = o->s[1] = o->s[2] = 1;
+    float v[4] = {0};
+    if (g_is_flat)
+    {
+        uint8_t* cm = gu_pc() ? de_member(gu_pc(), "PlayerCameraManager") : NULL;
+        if (!cm || !sc_vec(cm, "GetCameraRotation", v))
+            return 0;
+        memcpy(o->p, item->p, 12);
+        sm_turn(v, o->q);
+        return 1;
+    }
+
+    static struct
+    {
+        uint8_t *h, *m;
+    } c[2];
+
+    int k = c[1].h == h;
+    if (c[k].h != h || !c[k].m || !obj_alive(c[k].m))
+    {
+        k = sc_hand(1) == h;
+        uint8_t* hm = de_member(h, "HandMesh");
+        uint8_t* cl = hm && obj_alive(hm) ? *(uint8_t**)(hm + 0x10) : NULL;
+        char b[80];
+        while (cl && strcmp(cb_name(cl, b), "SkeletalMeshComponent"))
+            cl = *(uint8_t**)(cl + 0x40);
+        uint8_t p[64] = {0};
+        if (!cl)
+            return 0;
+        *(uint8_t**)p = cl;
+        uint8_t* f = de_method(h, "GetComponentByClass");
+        if (!f)
+            return 0;
+        o_PE(h, f, p);
+        c[k].h = h;
+        c[k].m = *(uint8_t**)(p + *(uint16_t*)(f + 0xB8));
+        static int said;
+        if (said++ < 4)
+            (void)(c[k].m ? cb_name(c[k].m, b) : "nothing");
+        if (!c[k].m)
+            return 0;
+    }
+    uint8_t* mc = hn_ptr(h, "GetMotionController", 0);
+    if (!mc || !sc_vec(c[k].m, "K2_GetComponentLocation", o->p) || !sc_vec(mc, "K2_GetComponentRotation", v))
+        return 0;
+    o->p[3] = 0;
+    sm_turn(v, o->q);
+    return 1;
+}
+
+static void sm_way(int i, uint8_t* it, const HiTf* palm, const HiTf* sent, HiTf* r)
+{
+    static struct
+    {
+        uint8_t* o;
+        HiTf q;
+        int bad;
+        float s[3];
+    } f[2];
+
+    HiTf q;
+    sm_back(palm, sent, &q);
+    if (hn_gap(q.p, (float[3]){0}) > 31)
+        return;
+    float d = 0;
+    for (int j = 0; j < 4; j++)
+        d += q.q[j] * f[i].q.q[j];
+    int far2 = fabsf(d) < .97f || hn_gap(q.p, f[i].q.p) > 8;
+    if (f[i].o != it || far2 && ++f[i].bad > 3)
+    {
+        f[i].o = it;
+        f[i].q = q;
+        f[i].bad = 0;
+        f[i].s[0] = 0;
+    }
+    else if (!far2)
+    {
+        f[i].bad = 0;
+        float l = 0;
+        for (int j = 0; j < 4; j++)
+        {
+            f[i].q.q[j] = f[i].q.q[j] * .6f + q.q[j] * (d < 0 ? -.4f : .4f);
+            l += f[i].q.q[j] * f[i].q.q[j];
+        }
+        l = 1 / sqrtf(l);
+        for (int j = 0; j < 4; j++)
+            f[i].q.q[j] *= l;
+        for (int j = 0; j < 3; j++)
+            f[i].q.p[j] = f[i].q.p[j] * .6f + q.p[j] * .4f;
+    }
+    float s = f[i].q.q[3] < 0 ? -1.f : 1.f, n[3];
+    int mv = f[i].s[0] == 0;
+    for (int j = 0; j < 3; j++)
+    {
+        int a = (int)((f[i].q.q[j] * s + 1) * 1023.5f + .5f), b = (int)((f[i].q.p[j] + 32) * 32 + .5f);
+        a = a < 0 ? 0 : a > 2047 ? 2047 : a;
+        b = b < 0 ? 0 : b > 2047 ? 2047 : b;
+        n[j] = 8388608.f + (float)(a * 2048 + b);
+        if (!mv)
+        {
+            int w = (int)(f[i].s[j] - 8388608.f);
+            if (abs(w / 2048 - a) > 6 || abs(w % 2048 - b) > 8)
+                mv = 1;
+        }
+    }
+    if (mv)
+        memcpy(f[i].s, n, 12);
+    memcpy(r->s, f[i].s, 12);
 }
 
 static struct
@@ -289,7 +585,8 @@ static void sm_under(uint8_t* a, const HiTf* g, int w, int d, uint8_t* const* gr
         if (!o || !obj_alive(o) || o == gr[0] || o == gr[1] || cb_is(o, "Pawn"))
             continue;
         HiTf t, r;
-        if (cb_is(o, "SDIHeldActor") && hi_tf(o, "GetTransform", &t))
+        if (cb_is(o, "SDIHeldActor") && wa_bit(o, "bHidden") != 1 && *(uint8_t**)(o + 0x138) && sm_shown(*(uint8_t**)(o + 0x138), 0) &&
+            hi_tf(o, "GetTransform", &t))
         {
             sm_back(&t, g, &r);
             sm_add(o, &r, w);
@@ -338,7 +635,7 @@ static int sm_carry(uint8_t* o, uint8_t* me)
             return 0;
         }
         char a[80];
-        for (uint8_t* q = *(uint8_t**)(st + 0x50); q; q = *(uint8_t**)(q + 0x20))
+        for (uint8_t* q = *(uint8_t**)(st + 0x50); !CB_BAD(q); q = *(uint8_t**)(q + 0x20))
         {
             cb_name(q + 0x10, a);
             int of = *(int32_t*)(q + 0x4C) + 1;
@@ -369,15 +666,31 @@ static int sm_carry(uint8_t* o, uint8_t* me)
     {
         uint8_t* h = hi_hand(me, i);
         g[i] = h && obj_alive(h) ? sm_obj(h, "GetGripActor") : NULL;
+        if (g[i] && (cb_is(g[i], "Pawn") || cb_is(g[i], "BP_Recipe_C")))
+            g[i] = NULL;
     }
     if (g[1] == g[0])
         g[1] = NULL;
     for (int i = 0; i < 2; i++)
-        if (g[i] && hi_tf(g[i], "GetTransform", &w))
-            sm_under(g[i], &w, i + 1, 0, g);
-    for (int i = 0; i < 2; i++)
-        if (g[i])
-            sm_add(g[i], &one, i + 1);
+    {
+        HiTf h;
+        int own = 1;
+        if (!g[i] || !hi_tf(g[i], "GetTransform", &w))
+            continue;
+        if (!pm_own(i, &h) || hn_gap(h.p, w.p) > 120)
+        {
+            own = 0;
+            sm_join(&(HiTf){{0, 0, 0, 1}, {5.2f, 0, 0, 0}, {1, 1, 1, 0}}, &w, &h);
+        }
+        sm_under(g[i], &h, i + 1, 0, g);
+        sm_back(&w, &h, &r);
+        {
+            HiTf se;
+            if (own && sm_sent_at(hi_hand(me, i), &w, &se))
+                sm_way(i, g[i], &h, &se, &r);
+        }
+        sm_add(g[i], &r, i + 1);
+    }
     uint8_t* fl = sm_obj(me, "GetFlashlight");
     if (fl && fl != g[0] && fl != g[1] && sm_obj(fl, "GetAttachParentActor") && hi_tf(fl, "GetTransform", &w))
     {
@@ -405,6 +718,8 @@ static int sm_carry(uint8_t* o, uint8_t* me)
             e += fabsf(sm_i[i].r.p[j] - sm_was[i].r.p[j]);
         for (int j = 0; j < 4; j++)
             q += sm_i[i].r.q[j] * sm_was[i].r.q[j];
+        for (int j = 0; j < 3; j++)
+            e += fabsf(sm_i[i].r.s[j] - sm_was[i].r.s[j]) * 50;
         if (e > .5f || fabsf(q) < .9999f)
             same = 0;
     }
@@ -435,10 +750,175 @@ static int sm_carry(uint8_t* o, uint8_t* me)
     return 1;
 }
 
+static int sm_walk = -1;
+
+static int sm_feet(uint8_t* o)
+{
+    uint8_t* f = de_method(o, "ExecuteUbergraph_BP_MPPlayerSync");
+    uint8_t* s = f ? *(uint8_t**)(f + 0x60) : NULL;
+    int n = f ? *(int32_t*)(f + 0x68) : 0;
+    static const uint8_t bk[5] = {0x06, 0x20, 0x02, 0x00, 0x00}, go[5] = {0x06, 0xA3, 0x21, 0x00, 0x00};
+    if (!s || n < 8652 || n > 8656)
+    {
+        return 0;
+    }
+    if (!memcmp(s + 8186, go, 5))
+        return 1;
+    if (memcmp(s + 8181, bk, 5) || s[8186] != 0x0F || s[8639] != 0x4D)
+    {
+        return 0;
+    }
+    memcpy(s + 8186, go, 5);
+    return 1;
+}
+
+static float sm_yaw(float a)
+{
+    while (a > 180)
+        a -= 360;
+    while (a < -180)
+        a += 360;
+    return a;
+}
+
+static void sm_body(SmP* p)
+{
+    static uint8_t *mv, *gr;
+    static int ml, mr, mt;
+    uint8_t *av = de_member(p->o, "Avatar"), *pw = de_member(p->o, "OwnerChar");
+    if (!av || !pw || !obj_alive(av) || !obj_alive(pw))
+        return;
+    uint8_t* ms = de_member(pw, "Mesh");
+    if (!ms || !obj_alive(ms))
+        return;
+    if (sm_walk < 0)
+        sm_walk = sm_feet(p->o);
+    if (!sm_walk)
+        return;
+    if (!mv)
+    {
+        mv = ob_fn(av, "K2_SetWorldLocationAndRotation");
+        gr = ob_fn(ms, "K2_GetComponentRotation");
+        if (!mv || !gr)
+        {
+            mv = NULL;
+            return;
+        }
+        ml = ob_at(mv, "NewLocation");
+        mr = ob_at(mv, "NewRotation");
+        mt = ob_at(mv, "bTeleport");
+    }
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    float dt = p->stand ? (float)((now.QuadPart - p->bt.QuadPart) / (double)sm_f.QuadPart) : 1;
+    p->bt = now;
+    if (dt > .2f)
+        dt = 1;
+    float l[3], r[4] = {0}, q[2], *h = p->raw[0].t;
+    fo_spot(ms, l);
+    o_PE(ms, gr, r);
+    q[0] = l[0] - h[0];
+    q[1] = l[1] - h[1];
+    int off = !p->ok || fabsf(q[0]) + fabsf(q[1]) > 150 || tg_dead(pw);
+    if (off || !p->stand)
+    {
+        p->off[0] = -q[0];
+        p->off[1] = -q[1];
+        memcpy(p->rot, r, 12);
+        memcpy(p->at, l, 12);
+        p->walk = 0;
+    }
+    uint8_t v[64] = {0};
+    de_call(pw, "GetVelocity", v);
+    float *u = (float*)v, sp = sqrtf(u[0] * u[0] + u[1] * u[1]), g = 1 - expf(-dt * 15);
+    for (int i = 0; i < 3; i++)
+    {
+        p->rot[i] = sm_yaw(p->rot[i] + sm_yaw(r[i] - p->rot[i]) * g);
+        p->at[i] += (l[i] - p->at[i]) * g;
+    }
+    p->stand = 1;
+    float ln = sqrtf((l[0] - p->at[0]) * (l[0] - p->at[0]) + (l[1] - p->at[1]) * (l[1] - p->at[1]));
+    int go = !off && (sp > 25 || ln > 1.5f);
+    p->walk += ((go ? 1.f : 0.f) - p->walk) * (1 - expf(-dt / (go ? .06f : .25f)));
+    if (off)
+        p->walk = 0;
+    float k = 1 - expf(-dt / (go ? .5f : .08f));
+    for (int i = 0; i < 2; i++)
+    {
+        p->off[i] += (h[i] - l[i] - p->off[i]) * k;
+        p->by[i] = (p->at[i] + p->off[i] - p->shown[0].t[i]) * p->walk;
+        if (fabsf(p->by[i]) > 120)
+            p->by[i] = 0;
+    }
+    uint8_t b[512] = {0};
+    memcpy(b + ml, p->at, 12);
+    memcpy(b + mr, p->rot, 12);
+    b[mt] = 1;
+    o_PE(av, mv, b);
+    sm_put(p);
+}
+
+static void sm_see(uint8_t* o, uint8_t* f)
+{
+    static uint8_t *tk, *an;
+    static int in;
+    if (in)
+        return;
+    int hit = 0;
+    if (f == an && an)
+        hit = 1;
+    else
+        for (int i = 0; i < 8; i++)
+            if (sm_p[i].o == o)
+            {
+                hit = f == tk && tk ? 2 : 0;
+                if (!tk)
+                {
+                    char n[80];
+                    if (!strcmp(cb_name(f, n), "ReceiveTick"))
+                    {
+                        tk = f;
+                        hit = 2;
+                    }
+                }
+                break;
+            }
+    if (!hit)
+        return;
+    in = 1;
+    for (int i = 0; i < 8; i++)
+    {
+        SmP* p = &sm_p[i];
+        if (!p->ok || !p->o || hit == 2 && p->o != o || !obj_alive(p->o))
+            continue;
+        if (!an)
+        {
+            uint8_t* av = de_member(p->o, "Avatar");
+            uint8_t* ai = av && obj_alive(av) ? sm_obj(av, "GetAnimInstance") : NULL;
+            if (ai)
+                an = de_method(ai, "BlueprintUpdateAnimation");
+        }
+        int d = 0;
+        for (int j = 0; j < 3; j++)
+            if (memcmp(p->o + sm_off[j], &p->put[j], 28))
+                d = 1;
+        if (d)
+        {
+            LARGE_INTEGER n;
+            QueryPerformanceCounter(&n);
+            sm_pose(p, &n);
+        }
+        if (hit == 2)
+            sm_body(p);
+    }
+    in = 0;
+}
+
 static int sm_dis;
 
 static void sm_tick(void)
 {
+    sm_live = 0;
     if (sm_dis)
         return;
     if ((!g_hosting && !g_client) || g_solo || !cb_names)
@@ -451,6 +931,8 @@ static void sm_tick(void)
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
     DWORD ms = GetTickCount();
+    cl_tick(me);
+    sm_live = 1;
     for (int i = 0; i < g_skn[SK_SYNC]; i++)
     {
         uint8_t* o = g_sk[SK_SYNC][i];
@@ -475,6 +957,8 @@ static void sm_tick(void)
                 return;
             }
         }
+        cl_one(o, me);
+        cl_hold(o);
         SmP* p = sm_slot(o);
         if (!p)
             continue;
@@ -490,6 +974,8 @@ static void sm_tick(void)
         }
         if (sm_far((ObT*)(o + sm_off[0]), &(ObT){0}) > 1.f)
             sm_pose(p, &now);
+        if (g_hosting && p->tick == 1)
+            sm_real(p);
         if (p->tick == 1 && ms - p->hide >= 70)
         {
             p->hide = ms;

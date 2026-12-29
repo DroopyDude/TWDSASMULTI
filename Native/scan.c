@@ -215,7 +215,7 @@ static void sk_relevant(void)
     {
         char a[80];
         for (uint8_t* k = *(uint8_t**)(me + 0x10); k && !off; k = *(uint8_t**)(k + 0x40))
-            for (uint8_t* p = *(uint8_t**)(k + 0x50); p; p = *(uint8_t**)(p + 0x20))
+            for (uint8_t* p = *(uint8_t**)(k + 0x50); !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
                 if (!strcmp(cb_name(p + 0x10, a), "bAlwaysRelevant"))
                 {
                     off = *(int32_t*)(p + 0x4C) + p[0x79];

@@ -1,13 +1,13 @@
 // TWDSASMULTI Source Code. If you wish to sample or use this code in general, you must abide by the GPL-3.0 License rules stated on the provided License.txt, which can be found on the TWDSASMULTI Github page.
 
-static int g_vr_test, kb_mode, kb_was, kb_pass;
+static int kb_mode, kb_was, kb_pass;
 static uint8_t *kb_w, *kb_f;
 static int kb_hit;
 static void tn_name(const uint8_t* fn, char* out, int max);
 
 static int kb_vr(void)
 {
-    return !g_is_flat || g_vr_test;
+    return !g_is_flat;
 }
 
 static int kb_index(uint8_t* pg)
@@ -303,11 +303,6 @@ static struct
 
 static void so_put(const wchar_t* shortc, const wchar_t* skin, int none, int first)
 {
-    if (g_vr_test && first == none)
-    {
-        g_base[0x6C14009] = 1;
-        g_base[0x6C1400A] = (uint8_t)!none;
-    }
     char n[120];
     snprintf(n, sizeof n, "Default__%ls", shortc);
     uint8_t* d = de_object(n);
@@ -855,10 +850,6 @@ static void la_link(void)
 
 static void hn_sound(uint8_t* me, uint8_t* o);
 
-static void vx_spy(void)
-{
-}
-
 static void pv_tick(void)
 {
     static DWORD t, chg;
@@ -1241,7 +1232,7 @@ static void pb_tick(void)
         return;
     t = now;
     uint8_t* pc = gu_pc();
-    if ((!g_hosting && !g_client) || !pc || (g_is_flat && !g_vr_test) || !obj_alive(*(uint8_t**)(pc + 0x2F08)))
+    if ((!g_hosting && !g_client) || !pc || g_is_flat || !obj_alive(*(uint8_t**)(pc + 0x2F08)))
     {
         was = NULL;
         return;

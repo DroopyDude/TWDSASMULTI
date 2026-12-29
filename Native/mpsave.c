@@ -638,11 +638,20 @@ static DWORD WINAPI mp_server(void* u)
     a.sin_family = AF_INET;
     a.sin_port = htons(7778);
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (bind(ls, (struct sockaddr*)&a, sizeof a) || listen(ls, 8))
+    int up = bind(ls, (struct sockaddr*)&a, sizeof a);
+    if (up)
     {
+        a.sin_port = 0;
+        up = bind(ls, (struct sockaddr*)&a, sizeof a);
+    }
+    int al = sizeof a;
+    if (up || listen(ls, 8) || getsockname(ls, (struct sockaddr*)&a, &al))
+    {
+        plog("The mod could not open a port on this PC (%d)", WSAGetLastError());
         closesocket(ls);
         return 0;
     }
+    g_mp_port = ntohs(a.sin_port);
     for (;;)
     {
         SOCKET c = accept(ls, NULL, NULL);

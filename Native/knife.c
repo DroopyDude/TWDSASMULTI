@@ -380,8 +380,8 @@ static void ck_setup(void)
 static uint8_t* ck_field(uint8_t* o, const char* n)
 {
     char a[80];
-    for (uint8_t* c = *(uint8_t**)(o + 0x10); c; c = *(uint8_t**)(c + 0x40))
-        for (uint8_t* p = *(uint8_t**)(c + 0x50); p; p = *(uint8_t**)(p + 0x20))
+    for (uint8_t* c = *(uint8_t**)(o + 0x10); !CB_BAD(c); c = *(uint8_t**)(c + 0x40))
+        for (uint8_t* p = *(uint8_t**)(c + 0x50); !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
             if (!strcmp(cb_name(p + 0x10, a), n))
                 return p;
     return NULL;
@@ -847,7 +847,7 @@ static void ck_clue(void)
 }
 
 static uint8_t* ck_paper;
-
+static int lm_flag(uint8_t* o, const char* n, int v);
 static void ck_journal(void)
 {
     uint8_t* c = de_load_asset(CK_LETTER);
@@ -891,6 +891,40 @@ static void ck_journal(void)
     o_PE(pr, hf, h);
 }
 
+static int cl_is(uint8_t* o);
+
+static int ck_ours(uint8_t* o, uint8_t* w)
+{
+    char n[80];
+    uint8_t* k = *(uint8_t**)(o + 0x10);
+    return k && !strcmp(cb_name(k, n), "BP_Note_MamaToDroopy_C") && obj_live(o) && actor_world(o) == w && !cl_is(o);
+}
+
+static void ck_away(uint8_t* c)
+{
+    uint8_t* me = gu_pawn();
+    if (g_client || !me)
+        return;
+    (void)c;
+    uint8_t* l[8];
+    int m = 0;
+    uint8_t** ch = *(uint8_t***)(g_base + 0x69D5090);
+    int nn = *(int32_t*)(g_base + 0x69D50A4);
+    for (int i = cx_at(CX("BP_Note_MamaToDroopy_C", 0), 0); i < nn && m < 8; i = cx_at(CX("BP_Note_MamaToDroopy_C", 0), i + 1))
+    {
+        uint8_t* q = ch[i >> 16];
+        uint8_t* o = q ? *(uint8_t**)(q + (size_t)(i & 0xFFFF) * 0x18) : NULL;
+        if (o && ck_ours(o, actor_world(me)))
+            l[m++] = o;
+    }
+    for (int i = 0; i < m; i++)
+    {
+        uint8_t q[16] = {0};
+        de_call(l[i], "K2_DestroyActor", q);
+    }
+    ck_paper = NULL;
+}
+
 static void ck_letter_got(void)
 {
     ck_journal();
@@ -909,8 +943,27 @@ static void ck_letter_got(void)
     ck_popup();
 }
 
+static int tb_ray(uint8_t* w, const float* s, const float* e, float* hit, float* nrm, uint8_t** comp);
+
+static float ck_top(uint8_t* me, float x, float y, float z)
+{
+    static const float d[5][2] = {{0, 0}, {9, 6}, {-9, 6}, {9, -6}, {-9, -6}};
+    float t = -1e9f;
+    for (int i = 0; i < 5; i++)
+    {
+        float s[3] = {x + d[i][0], y + d[i][1], z + 14}, e[3] = {x + d[i][0], y + d[i][1], z - 14}, h[4], n[4];
+        uint8_t* c = NULL;
+        if (tb_ray(actor_world(me), s, e, h, n, &c) && h[2] > t && h[2] < z + 13)
+            t = h[2];
+    }
+    return t;
+}
+
 static void ck_put(uint8_t* me, float x, float y, float z, float yaw)
 {
+    float top = ck_top(me, x, y, z);
+    if (top > z - 14)
+        z = top + 1.2f;
     uint8_t* c = de_load_asset(CK_LETTER);
     uint8_t* o = c ? gu_spawn(me, c) : NULL;
     if (!o)
@@ -934,6 +987,12 @@ static void ck_put(uint8_t* me, float x, float y, float z, float yaw)
     {
         uint8_t q[16] = {0};
         de_call(o, "SetOwner", q);
+    }
+    uint8_t* bm = de_member(o, "BP_Mesh");
+    if (bm && obj_alive(bm))
+    {
+        uint8_t q[16] = {0};
+        de_call(bm, "SetSimulatePhysics", q);
     }
     ck_paper = o;
 }
@@ -960,9 +1019,7 @@ static void ck_papers(uint8_t* me, uint8_t* x, const char* wn)
         uint8_t* o = q ? *(uint8_t**)(q + (size_t)(i & 0xFFFF) * 0x18) : NULL;
         if (!o)
             continue;
-        char n[80];
-        uint8_t* k = *(uint8_t**)(o + 0x10);
-        if (k && !strcmp(cb_name(k, n), "BP_Note_MamaToDroopy_C") && obj_live(o) && actor_world(o) == x)
+        if (ck_ours(o, x))
             ck_paper = o;
     }
     if (g_client || made == x || ck_wait)
@@ -1086,20 +1143,80 @@ static void mk_tick(void)
     if (ck_paper)
     {
         static int seen;
+        static DWORD off;
+        static uint8_t* out;
         if (!obj_alive(ck_paper))
         {
             ck_paper = NULL;
+            if (seen && gu_pawn())
+                ck_letter_got();
             seen = 0;
+            off = 0;
         }
         else
         {
             uint8_t* m = gu_pawn();
             int r = m && cb_held_by(ck_paper) == m;
-            if (r && !seen)
+            DWORD n0 = GetTickCount();
+            if (out != ck_paper)
             {
-                ck_letter_got();
+                out = ck_paper;
+                uint8_t q[16] = {0};
+                de_call(ck_paper, "SetCanBePutInInventorySlot", q);
+                uint8_t* lk = de_member(ck_paper, "TWDLookAt");
+                int d = 0;
+                if (lk && obj_alive(lk))
+                {
+                    uint8_t z[16] = {0};
+                    de_call(lk, "HideLookAtActor", z);
+                    memset(z, 0, 16);
+                    d = de_call(lk, "SetComponentTickEnabled", z);
+                    memset(z, 0, 16);
+                    d += de_call(lk, "Deactivate", z);
+                    int dr = cb_prop(lk, "DetectionRadius");
+                    if (dr)
+                        *(float*)(lk + dr) = 0;
+                }
+                d += lm_flag(ck_paper, "DoGrabLogic", 1) * 10;
             }
-            seen = r;
+            if (g_is_flat && !seen)
+            {
+                uint8_t* ni = de_member(gu_pc(), "NonVRObjectInteractionActor");
+                uint8_t cu[16] = {0};
+                if (ni && obj_alive(ni) && de_call(ni, "GetCurrentActor", cu) && *(uint8_t**)cu == ck_paper)
+                {
+                    uint8_t z[16] = {1};
+                    de_call(ck_paper, "SetActorHiddenInGame", z);
+                    memset(z, 0, 16);
+                    de_call(ni, "StopInteraction", z);
+                    seen = 1;
+                    off = n0 - 300;
+                    r = 0;
+                }
+            }
+            if (r)
+            {
+                seen = 1;
+                off = 0;
+            }
+            else if (seen && !off)
+                off = n0 | 1;
+            else if (seen && n0 - off > 250)
+            {
+                uint8_t* c = ck_paper;
+                seen = 0;
+                off = 0;
+                ck_paper = NULL;
+                ck_letter_got();
+                if (g_client)
+                {
+                    tk_post("V|P|2");
+                    uint8_t h[16] = {1};
+                    de_call(c, "SetActorHiddenInGame", h);
+                }
+                else
+                    ck_away(c);
+            }
         }
     }
     static DWORD t, from;

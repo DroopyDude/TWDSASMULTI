@@ -1085,7 +1085,7 @@ static void tk_info(void)
 {
     static DWORD t;
     DWORD now = GetTickCount();
-    if (!g_wa_watch && !g_tk.listen)
+    if (!g_tk.listen)
         return;
     if (now - t < 2000)
         return;

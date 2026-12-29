@@ -160,8 +160,8 @@ static void lm_say(uint8_t* me)
 static int lm_flag(uint8_t* o, const char* n, int v)
 {
     char a[80];
-    for (uint8_t* c = *(uint8_t**)(o + 0x10); c; c = *(uint8_t**)(c + 0x40))
-        for (uint8_t* p = *(uint8_t**)(c + 0x50); p; p = *(uint8_t**)(p + 0x20))
+    for (uint8_t* c = *(uint8_t**)(o + 0x10); !CB_BAD(c); c = *(uint8_t**)(c + 0x40))
+        for (uint8_t* p = *(uint8_t**)(c + 0x50); !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
             if (!strcmp(cb_name(p + 0x10, a), n))
             {
                 uint8_t* b = o + *(int32_t*)(p + 0x4C) + p[0x79];
@@ -205,6 +205,62 @@ static uint8_t* lm_make(uint8_t* me)
     return o;
 }
 
+static float lu_m;
+static int lu_uv;
+
+static void lu_hear(char** f)
+{
+    float m = (float)atof(f[3]);
+    if (g_hosting || !(m >= 1 && m <= 10))
+        return;
+    lu_uv = f[2][0] == '1';
+    lu_m = m;
+}
+
+static void lu_tick(uint8_t* me)
+{
+    static DWORD t, full;
+    static float sm;
+    static int su = -1;
+    DWORD now = GetTickCount();
+    if (now - t < 1000)
+        return;
+    t = now;
+    lm_mine(me);
+    uint8_t* h = lm_torch;
+    if (!h || !obj_alive(h))
+        return;
+    int o = cb_prop(h, "ImprovedIntensityMult"), uv = wa_bit(h, "bUVUnlocked");
+    if (!o || uv < 0)
+        return;
+    float m = *(float*)(h + o);
+    if (g_hosting)
+    {
+        if (m == sm && uv == su && now - full < 15000)
+            return;
+        sm = m;
+        su = uv;
+        full = now;
+        char s[60];
+        snprintf(s, 60, "V|f|%d|%.2f", uv == 1, m);
+        tk_post(s);
+        return;
+    }
+    if (!g_client || lu_m < 1)
+        return;
+    int ch = 0;
+    if (lu_m > m + .01f)
+    {
+        *(float*)(h + o) = lu_m;
+        ch = 1;
+    }
+    if (lu_uv && uv != 1)
+    {
+        lm_flag(h, "bUVUnlocked", 1);
+        ch = 1;
+    }
+}
+
 static void lm_tick(void)
 {
     static DWORD last;
@@ -212,6 +268,7 @@ static void lm_tick(void)
     if (!cb_names || !me || g_solo || !(g_hosting || g_client))
         return;
     lm_say(me);
+    lu_tick(me);
     uint8_t* w = actor_world(me);
     DWORD now = GetTickCount();
     float dt = (now - last) * .001f;

@@ -24,7 +24,7 @@ typedef struct
     float fa[2][4];
     int fok[2], def;
     uint8_t* p2;
-    int8_t arm[OB_BONES], tw[OB_BONES];
+    int8_t arm[OB_BONES], tw[OB_BONES], face[OB_BONES];
 } ObSec;
 
 static ObSec* g_ob[OB_SECS * 5];
@@ -103,7 +103,7 @@ static int ob_parm(uint8_t* f, const char* name)
     QkE* e = qk_at(f, qk_hash(name, 4), &hit);
     if (hit && qk_good(e))
         return (int)e->v;
-    for (uint8_t* p = *(uint8_t**)(f + 0x50); p; p = *(uint8_t**)(p + 0x20))
+    for (uint8_t* p = *(uint8_t**)(f + 0x50); !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
         if (!_stricmp(cb_name(p + 0x10, a), name))
             return (int)qk_val(e, *(int32_t*)(p + 0x4C), 0);
     return (int)qk_val(e, -1, 1);
@@ -569,6 +569,7 @@ static int ob_setup(ObSec* s, uint8_t* act)
                 pos[i][k] = pos[p][k] + v[k];
             q_mul(rq[p], s->ref[i].q, rq[i]);
         }
+        s->face[i] = s->kind[i] == 10 || (s->par[i] >= 0 && s->face[s->par[i]]);
         if (s->kind[i] == 8)
             head = pos[i][2];
         if (s->kind[i] == 7)
@@ -961,7 +962,19 @@ static void ob_pose(ObSec* s, uint8_t* leader, int headless)
             }
         }
         else
-            got[i] = s->has[i] ? (uint8_t)ob_sock(leader, s->name[i], &L[i]) : 0;
+            got[i] = s->has[i] && !s->face[i] ? (uint8_t)ob_sock(leader, s->name[i], &L[i]) : 0;
+    if (!own)
+        for (int i = 0; i < s->n; i++)
+            if (got[i])
+            {
+                float z = 0;
+                for (int c = 0; c < 4; c++)
+                    z += L[i].q[c] * 0 + (c < 3 ? L[i].t[c] * 0 : 0);
+                if (z != 0 || z != z || fabsf(L[i].t[0]) + fabsf(L[i].t[1]) + fabsf(L[i].t[2]) > 100000)
+                {
+                    got[i] = 0;
+                }
+            }
     if (own)
     {
         float r[2] = {g_vb.fwd[1], -g_vb.fwd[0]};
@@ -1449,8 +1462,8 @@ static int ob_byte(uint8_t* o, const char* n)
     QkE* e = qk_at(*(uint8_t**)(o + 0x10), qk_hash(n, 5), &hit);
     if (hit && qk_good(e))
         return (int)e->v;
-    for (uint8_t* c = *(uint8_t**)(o + 0x10); c; c = *(uint8_t**)(c + 0x40))
-        for (uint8_t* p = *(uint8_t**)(c + 0x50); p; p = *(uint8_t**)(p + 0x20))
+    for (uint8_t* c = *(uint8_t**)(o + 0x10); !CB_BAD(c); c = *(uint8_t**)(c + 0x40))
+        for (uint8_t* p = *(uint8_t**)(c + 0x50); !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
         {
             char a[80];
             if (!_stricmp(cb_name(p + 0x10, a), n))
@@ -1487,7 +1500,6 @@ static int ob_sock_w(uint8_t* c, uint64_t name, ObT* out)
     return 1;
 }
 
-static int g_vr_test;
 static int g_vb_both;
 
 static int ob_in(void)
@@ -1497,7 +1509,7 @@ static int ob_in(void)
 
 static int vb_want(void)
 {
-    return ob_in() && (!g_is_flat || g_vr_test);
+    return ob_in() && !g_is_flat;
 }
 
 static struct
@@ -2249,9 +2261,150 @@ static void ob_link(void)
     VirtualProtect(&vt[4], 8, old, &old);
 }
 
+static struct
+{
+    uint64_t path;
+    int most;
+} bw_k[24];
+
+static int bw_kn;
+
+static struct
+{
+    uint8_t* y;
+    DWORD bad, few;
+    int tries, said;
+} bw_v[8];
+
+static void bw_again(uint8_t* y, uint8_t* av)
+{
+    int tg = cb_prop(y, "Tags");
+    ob_flag(av, "SetHiddenInGame", 0);
+    if (tg)
+        *(int32_t*)(y + tg + 8) = 0;
+}
+
+static void bw_tick(uint8_t* me)
+{
+    static DWORD t;
+    DWORD now = GetTickCount();
+    if (now - t < 300)
+        return;
+    t = now;
+    static int tg, hg = -2, vg = -2, ah;
+    if (!me)
+        return;
+    for (int i = 0; i < g_skn[SK_SYNC]; i++)
+    {
+        uint8_t* y = g_sk[SK_SYNC][i];
+        if (!obj_alive(y))
+            continue;
+        uint8_t* pw = de_member(y, "OwnerChar");
+        uint8_t* av = de_member(y, "Avatar");
+        if (!pw || !obj_alive(pw) || !av || !obj_alive(av))
+            continue;
+        if (!tg)
+            tg = cb_prop(y, "Tags");
+        if (hg == -2)
+        {
+            hg = ob_byte(av, "bHiddenInGame");
+            vg = ob_byte(av, "bVisible");
+            ah = ob_byte(y, "bHidden");
+        }
+        int s = -1;
+        for (int j = 0; j < 8; j++)
+            if (bw_v[j].y == y)
+                s = j;
+        for (int j = 0; j < 8 && s < 0; j++)
+            if (!bw_v[j].y || !obj_alive(bw_v[j].y))
+            {
+                s = j;
+                memset(&bw_v[j], 0, sizeof bw_v[j]);
+                bw_v[j].y = y;
+            }
+        if (s < 0 || !tg)
+            continue;
+        if (ob_bool(y, ah) || *(int32_t*)(y + tg + 8) < 1)
+        {
+            bw_v[s].bad = bw_v[s].few = 0;
+            continue;
+        }
+        int n = 0;
+        for (int j = 0; j < g_skn[SK_SEC]; j++)
+        {
+            uint8_t* o = g_sk[SK_SEC][j];
+            if (obj_alive(o) && *(uint8_t**)(o + 0x20) == y && de_member(o, "SkeletalMesh") && !ob_bool(o, hg))
+                n++;
+        }
+        if (!ob_bool(av, hg))
+        {
+            bw_v[s].bad = 0;
+            continue;
+        }
+        char nm[40] = "?";
+        uint64_t path = 0;
+        uint8_t* td = *(uint8_t**)(y + tg);
+        if (td)
+            memcpy(&path, td, 8);
+        de_pawn_name(pw, nm);
+        int k = -1;
+        for (int j = 0; j < bw_kn; j++)
+            if (bw_k[j].path == path)
+                k = j;
+        if (k < 0 && bw_kn < 24)
+        {
+            k = bw_kn++;
+            bw_k[k].path = path;
+            bw_k[k].most = 0;
+        }
+        if (k >= 0 && n > bw_k[k].most)
+            bw_k[k].most = n;
+        int few = n && k >= 0 && n < bw_k[k].most;
+        if (n && !few)
+        {
+            bw_v[s].bad = 0;
+            bw_v[s].tries = 0;
+            continue;
+        }
+        if (!bw_v[s].bad)
+        {
+            bw_v[s].bad = now;
+            continue;
+        }
+        if (now - bw_v[s].bad < 1300)
+            continue;
+        bw_v[s].bad = 0;
+        if (bw_v[s].tries >= (few ? 2 : 6))
+        {
+            if (!n)
+                ob_flag(av, "SetHiddenInGame", 0);
+            continue;
+        }
+        bw_v[s].tries++;
+        bw_again(y, av);
+        return;
+    }
+    if (hg == -2)
+        return;
+    for (int i = 0; i < g_obn; i++)
+    {
+        ObSec* s = g_ob[i];
+        if (s->own || !s->ok || !obj_alive(s->p) || !obj_alive(s->f) || ob_bool(s->f, hg) || ob_bool(s->act, ah))
+            continue;
+        if (de_member(s->act, "OwnerChar") == me)
+            continue;
+        if (!ob_bool(s->p, vg))
+        {
+            ob_flag(s->p, "SetVisibility", 1);
+        }
+    }
+}
+
 static void ob_run(void)
 {
     ob_link();
+    if (ob_in() && !g_ob_off && cb_names)
+        bw_tick(gu_pawn());
     if (!ob_in() || g_ob_off || !cb_names)
         return;
     if (g_solo == 1 && gu_pawn())

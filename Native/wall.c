@@ -1,8 +1,9 @@
 // TWDSASMULTI Source Code. If you wish to sample or use this code in general, you must abide by the GPL-3.0 License rules stated on the provided License.txt, which can be found on the TWDSASMULTI Github page.
 
 #include "wall_data.h"
+#include "wallbox.h"
 static int wd_done;
-static uint8_t* wd_act;
+static uint8_t *wd_act, *wd_solid;
 static uint8_t* wd_w;
 
 static int wd_ptr(uint8_t* p)
@@ -212,17 +213,14 @@ static int wd_patch(uint8_t* mesh, int go)
 
 static void wd_tick(uint8_t* me, uint8_t* w)
 {
-    static DWORD t, ig;
-    static int on[8];
-    static uint8_t* who[8];
+    (void)me;
+    static DWORD t;
     DWORD now = GetTickCount();
     if (w != wd_w)
     {
         wd_w = w;
-        wd_act = NULL;
+        wd_act = wd_solid = NULL;
         wd_done = 0;
-        memset(on, 0, sizeof on);
-        memset(who, 0, sizeof who);
     }
     if (rd_st < 1)
         return;
@@ -259,37 +257,26 @@ static void wd_tick(uint8_t* me, uint8_t* w)
         }
         wd_done = 2;
     }
-    if (!wd_act || !obj_alive(wd_act) || now - ig < 100)
+    if (!wd_act || !obj_alive(wd_act) || wd_solid == wd_act)
         return;
-    ig = now;
-    uint8_t* l[8];
-    int k = cb_players(me, l);
-    if (k < 1)
+    int n = 0, all = (int)(sizeof wd_box / sizeof wd_box[0]);
+    for (int i = 0; i < all; i++)
     {
-        l[0] = me;
-        k = 1;
+        const short* b = wd_box[i];
+        float c[3] = {(b[0] + b[3]) * .5f, (b[1] + b[4]) * .5f, 16130 + (b[2] + b[5]) * .5f},
+              d[3] = {b[3] - b[0], b[4] - b[1], b[5] - b[2]};
+        n += rd_box(c, d) != NULL;
     }
-    for (int i = 0; i < k && i < 8; i++)
+    if (n < all)
     {
-        float* z = wa_loc(l[i]);
-        if (!z)
-            continue;
-        int s = z[2] > 15900 && z[0] > 60 && z[0] < 510 && z[1] < -2170 && z[1] > -2900;
-        if (who[i] != l[i])
-        {
-            who[i] = l[i];
-            on[i] = 0;
-        }
-        if (s == on[i])
-            continue;
-        on[i] = s;
-        uint8_t* c = de_member(l[i], "CapsuleComponent");
-        uint8_t* f = c ? de_method(c, "IgnoreActorWhenMoving") : NULL;
-        if (!f)
-            continue;
-        uint8_t p[32] = {0};
-        *(uint8_t**)p = wd_act;
-        p[8] = (uint8_t)s;
-        o_PE(c, f, p);
+        wd_solid = wd_act;
+        return;
     }
+    {
+        float c[3] = {286, -2372, 16120}, d[3] = {372, 130, 20};
+        rd_box(c, d);
+    }
+    uint8_t p[16] = {0};
+    de_call(wd_act, "SetActorEnableCollision", p);
+    wd_solid = wd_act;
 }

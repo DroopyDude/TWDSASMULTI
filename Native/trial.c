@@ -40,8 +40,6 @@ static uint8_t* tr_gm(void)
     return o && actor_world(o) == tr_world ? o : NULL;
 }
 
-static void (*tr_pre)(uint8_t*);
-
 static uint8_t* tr_spawn(uint8_t* cls, const float* t, int local)
 {
     uint8_t* g = de_object("Default__GameplayStatics");
@@ -1360,7 +1358,7 @@ static int tr_light(void)
 static int tb_inside(int hide);
 static void tb_cards(void);
 static void tb_near(void);
-static void tc_dev(const char* a);
+static void tc_do(const char* a);
 
 static void tc_auto(const char* a)
 {
@@ -1402,14 +1400,14 @@ static void tc_auto(const char* a)
         if (now - off > 5000)
         {
             off = now;
-            tc_dev("s");
+            tc_do("s");
         }
         return;
     }
     off = 0;
     if (fast && now - wt > 14000)
     {
-        tc_dev("q");
+        tc_do("q");
         return;
     }
     uint8_t* me = gu_pawn();
@@ -1430,7 +1428,7 @@ static void tc_auto(const char* a)
     if (side % 3 == 0)
         return;
     kills++;
-    tc_dev((side & 1) ? "k1" : "k0");
+    tc_do((side & 1) ? "k1" : "k0");
 }
 
 static uint8_t* gx_next(int* i, CxF* f);
@@ -1608,7 +1606,7 @@ static void tb_struct(const char* name)
             continue;
         if (strcmp(cb_name(o, a), name))
             continue;
-        for (uint8_t* p = *(uint8_t**)(o + 0x50); p; p = *(uint8_t**)(p + 0x20))
+        for (uint8_t* p = *(uint8_t**)(o + 0x50); !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
         {
             tb_type(p, x, 500);
             cb_name(p + 0x10, a);
@@ -1624,7 +1622,7 @@ static void tb_struct(const char* name)
         cb_name(*(uint8_t**)(o + 0x10), b);
         if (strcmp(b, "ScriptStruct") && strcmp(b, "Class"))
             continue;
-        for (uint8_t* p = *(uint8_t**)(o + 0x50); p; p = *(uint8_t**)(p + 0x20))
+        for (uint8_t* p = *(uint8_t**)(o + 0x50); !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
             if (!strcmp(cb_name(p + 0x10, a), name))
             {
                 tb_type(p, x, 500);
@@ -1755,7 +1753,7 @@ static void tb_types(void)
     }
 }
 
-static void tc_dev(const char* a)
+static void tc_do(const char* a)
 {
     if (a[0] == 'w' && (a[1] > '1' || a[2]))
     {
@@ -2851,6 +2849,55 @@ static int tb_box(uint8_t* o, float* c, float* e)
     return 1;
 }
 
+static float tb_nb[3];
+
+static void tb_nav_pre(uint8_t* o)
+{
+    uint8_t* c = de_member(o, "CollisionComponent");
+    if (!c)
+        return;
+    int e = cb_prop(c, "BoxExtent"), a = cb_prop(c, "AreaClass");
+    if (e)
+        memcpy(c + e, tb_nb, 12);
+    uint8_t* n = de_object("NavArea_Null");
+    if (a && n)
+        *(uint8_t**)(c + a) = n;
+    lm_flag(c, "bDynamicObstacle", 1);
+    lm_flag(c, "bCanEverAffectNavigation", 1);
+}
+
+static int tb_nav(const float* c, float w, float d, float h, float yaw)
+{
+    uint8_t* k = de_object("TriggerBox");
+    if (!k || w < 10 || d < 10)
+        return 0;
+    tb_nb[0] = w;
+    tb_nb[1] = d;
+    tb_nb[2] = h;
+    float t[9] = {c[0], c[1], c[2], 0, yaw, 0, 1, 1, 1};
+    tr_pre = tb_nav_pre;
+    uint8_t* o = tr_spawn(k, t, 1);
+    tr_pre = NULL;
+    uint8_t* b = o ? de_member(o, "CollisionComponent") : NULL;
+    if (!b)
+        return 0;
+    if (tr_an < 200)
+        tr_act[tr_an++] = o;
+    uint8_t q[32] = {0};
+    uint64_t nm = gu_name("InvisibleWallDynamic");
+    memcpy(q, &nm, 8);
+    de_call(b, "SetCollisionProfileName", q);
+    memset(q, 0, 32);
+    memcpy(q, tb_nb, 12);
+    q[12] = 1;
+    de_call(b, "SetBoxExtent", q);
+    memset(q, 0, 32);
+    de_call(b, "SetCanEverAffectNavigation", q);
+    q[0] = 1;
+    de_call(b, "SetCanEverAffectNavigation", q);
+    return 1;
+}
+
 static int tb_inside(int hide)
 {
     uint8_t** ch = *(uint8_t***)(g_base + 0x69D5090);
@@ -2908,6 +2955,13 @@ static int tb_inside(int hide)
         }
         if (ln < 6000)
             list[ln++] = o;
+    }
+    if (hide && !g_client)
+    {
+        int nb = 0;
+        for (int k = 0; k < tn; k++)
+            if (t[k].e[2] > 20 && t[k].w > 0 && t[k].d > 0)
+                nb += tb_nav(t[k].c, t[k].w, t[k].d, t[k].e[2], atan2f(t[k].sa, t[k].ca) * 57.29578f);
     }
     for (int i = 0; i < ln; i++)
     {
@@ -3111,8 +3165,13 @@ static void tb_gaps(const float* z, float nx, float ny, float* g)
     }
 }
 
+static int tb_nopin;
+
 static void tb_pin(void)
 {
+    if (tb_nopin)
+        return;
+
     static struct
     {
         uint8_t* o;
@@ -3189,8 +3248,8 @@ static void tb_pin(void)
             l[e].tries++;
             continue;
         }
-        v[0] -= nx * (m - .3f);
-        v[1] -= ny * (m - .3f);
+        v[0] -= nx * (m - 2.3f);
+        v[1] -= ny * (m - 2.3f);
         uint8_t* f = de_method(o, "K2_SetActorLocation");
         if (!f)
             return;
@@ -3201,6 +3260,12 @@ static void tb_pin(void)
             p[tp] = 1;
         o_PE(o, f, p);
         said++;
+        {
+            int st = cb_prop(o, "StartingTransform");
+            HiTf now2;
+            if (st && hi_tf(o, "GetTransform", &now2))
+                memcpy(o + st, &now2, sizeof now2);
+        }
     }
     if (!did && said > 0)
     {
@@ -3252,6 +3317,27 @@ static void tb_near(void)
     }
 }
 
+static int tb_sail(void)
+{
+    uint8_t** ch = *(uint8_t***)(g_base + 0x69D5090);
+    int nn = *(int32_t*)(g_base + 0x69D50A4), n = 0;
+    char a[80];
+    for (int i = cx_at(CX("BP_Map_C|BP_Map_UI_C|BP_Sleep_Flask_C", 0), 0); i < nn;
+         i = cx_at(CX("BP_Map_C|BP_Map_UI_C|BP_Sleep_Flask_C", 0), i + 1))
+    {
+        uint8_t* q = ch[i >> 16];
+        uint8_t* o = q ? *(uint8_t**)(q + (size_t)(i & 0xFFFF) * 0x18) : NULL;
+        if (!o || !obj_live(o) || !strncmp(cb_name(o, a), "Default__", 9) || !cb_is(o, "Actor") || actor_world(o) != tr_world)
+            continue;
+        uint8_t z[16] = {1};
+        de_call(o, "SetActorHiddenInGame", z);
+        z[0] = 0;
+        de_call(o, "SetActorEnableCollision", z);
+        n++;
+    };
+    return n;
+}
+
 static int tb_way(void)
 {
     uint8_t** ch = *(uint8_t***)(g_base + 0x69D5090);
@@ -3297,6 +3383,7 @@ static int tb_way(void)
         de_call(o, "SetActorEnableCollision", z);
         n++;
     }
+    tb_sail();
     return n + tb_inside(1);
 }
 

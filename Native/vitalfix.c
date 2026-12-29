@@ -94,6 +94,43 @@ static int vf_widgets(uint8_t* o, uint8_t** out, int max)
     return n;
 }
 
+static int vf_other;
+static void* (*o_CamFx)(uint8_t*, float);
+static uint8_t (*o_MpcF)(void*, uint64_t, float);
+static uint8_t (*o_MpcV)(void*, uint64_t, void*);
+
+static void* h_CamFx(uint8_t* o, float dt)
+{
+    uint8_t* pc = g_solo || (!g_hosting && !g_client) ? NULL : gu_pc();
+    uint8_t* w = pc ? *(uint8_t**)(o + 0x260) : NULL;
+    if (!w || w == pc)
+        return o_CamFx(o, dt);
+    vf_other = 1;
+    void* r = o_CamFx(o, dt);
+    vf_other = 0;
+    return r;
+}
+
+static uint8_t h_MpcF(void* o, uint64_t n, float v)
+{
+    return vf_other ? 1 : o_MpcF(o, n, v);
+}
+
+static uint8_t h_MpcV(void* o, uint64_t n, void* v)
+{
+    return vf_other ? 1 : o_MpcV(o, n, v);
+}
+
+static void vf_hooks(void)
+{
+    static const uint8_t a[17] = {0x4C, 0x8B, 0xDC, 0x55, 0x53, 0x56, 0x57, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x49, 0x8D, 0x6B, 0x98},
+                         b[15] = {0x40, 0x53, 0x55, 0x56, 0x48, 0x83, 0xEC, 0x50, 0x48, 0x8B, 0x41, 0x30, 0x48, 0x8B, 0xF1},
+                         c[14] = {0x48, 0x89, 0x5C, 0x24, 0x20, 0x48, 0x89, 0x54, 0x24, 0x10, 0x55, 0x57, 0x41, 0x56};
+    hook_fn("ScreenEffects", 0x2084C70, a, 17, (void*)h_CamFx, (void**)&o_CamFx);
+    hook_fn("EffectNumber", 0x40D0520, b, 15, (void*)h_MpcF, (void**)&o_MpcF);
+    hook_fn("EffectColour", 0x40D06F0, c, 14, (void*)h_MpcV, (void**)&o_MpcV);
+}
+
 static void vf_screens(void)
 {
     static DWORD t, wait;

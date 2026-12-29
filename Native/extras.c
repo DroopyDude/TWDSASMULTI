@@ -269,9 +269,9 @@ static void ex_go(int territory)
     if (!m)
         return;
     hi_take();
-    g_dev_go = 1;
+    g_go_now = 1;
     int r = de_call(m, "TravelToTerritory", p);
-    g_dev_go = 0;
+    g_go_now = 0;
     if (!r)
         hi_undo();
 }
@@ -309,8 +309,15 @@ static float tw_d(const float* a, const float* b)
     return fabsf(a[2] - b[2]) > 300 ? 1e9f : sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]));
 }
 
+static void rd_fetch(const char* who);
+
 static void tw_hear(const char* who, int to)
 {
+    if (to == 9 && !g_client)
+    {
+        rd_fetch(who);
+        return;
+    }
     if (g_client || to < 0 || to > 2)
         return;
     for (int i = 0; i < 4; i++)
@@ -326,68 +333,6 @@ static uint8_t* tr_spawn(uint8_t* cls, const float* t, int local);
 #include "ride.c"
 #include "wall.c"
 
-static int tw_aim(uint8_t* me, const float (*pt)[3], int n, int* pressed)
-{
-    static int down;
-    *pressed = 0;
-    int best = -1;
-    float cam[4] = {0}, r[4] = {0};
-    uint8_t* cm = de_member(gu_pc(), "PlayerCameraManager");
-    if (!cm || !obj_alive(cm))
-        return -1;
-    de_call(cm, "GetCameraLocation", cam);
-    de_call(cm, "GetCameraRotation", r);
-    if (g_is_flat)
-    {
-        float cp = cosf(r[0] * .01745f), f[3] = {cp * cosf(r[1] * .01745f), cp * sinf(r[1] * .01745f), sinf(r[0] * .01745f)}, bd = 11;
-        for (int k = 0; k < n; k++)
-        {
-            const float* v = pt[k];
-            float d[3] = {v[0] - cam[0], v[1] - cam[1], v[2] - cam[2]}, t = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
-            if (t < 10 || t > 260)
-                continue;
-            float e = sqrtf(powf(d[0] - f[0] * t, 2) + powf(d[1] - f[1] * t, 2) + powf(d[2] - f[2] * t, 2));
-            if (e < bd)
-            {
-                bd = e;
-                best = k;
-            }
-        }
-        DWORD pid = 0;
-        GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-        int dn = pid == GetCurrentProcessId() && ((GetAsyncKeyState('E') & 0x8000) || (GetAsyncKeyState(VK_LBUTTON) & 0x8000));
-        if (dn && !down && best >= 0)
-            *pressed = 1;
-        down = dn;
-        return best;
-    }
-    float bd = 15;
-    for (int h = 0; h < 2; h++)
-    {
-        float c[4] = {0};
-        if (!hv_tip(h, c))
-            continue;
-        for (int k = 0; k < n; k++)
-        {
-            const float* v = pt[k];
-            float e = sqrtf(powf(v[0] - c[0], 2) + powf(v[1] - c[1], 2) + powf(v[2] - c[2], 2));
-            if (e < bd)
-            {
-                bd = e;
-                best = k;
-            }
-        }
-    }
-    int dn = best >= 0 && bd < 9.5f;
-    if (dn && !down)
-        *pressed = 1;
-    if (best < 0 || bd > 12)
-        down = 0;
-    else if (dn)
-        down = 1;
-    return best;
-}
-
 static void tw_note(const char* s)
 {
     if (g_hosting)
@@ -399,7 +344,6 @@ static void tw_note(const char* s)
     tg_say(s);
 }
 
-static int tw_press = -1;
 static uint8_t* el_mem(uint8_t* o, const char* name);
 
 static void tw_way(uint8_t* w)
@@ -447,13 +391,53 @@ static void tw_way(uint8_t* w)
         uint8_t* l = de_alive_of("Map_DT_Approach_NAV_DES_C");
         uint8_t* g =
             l && actor_world(l) == w ? el_mem(l, "AmbushGate_Elevator_ExecuteUbergraph_Map_DT_Approach_NAV_DES_RefProperty") : NULL;
-        if (g && obj_alive(g))
+        char a[120];
+        if (g && !obj_alive(g))
+            g = NULL;
+        if (!g)
         {
-            uint8_t p[16] = {0};
-            amb = de_call(g, "SetActorEnableCollision", p);
+            uint8_t** ch = *(uint8_t***)(g_base + 0x69D5090);
+            int nn = *(int32_t*)(g_base + 0x69D50A4);
+            for (int i = 0; i < nn && !g; i++)
+            {
+                uint8_t* q = ch[i >> 16];
+                uint8_t* o = q ? *(uint8_t**)(q + (size_t)(i & 0xFFFF) * 0x18) : NULL;
+                if (!o || !obj_live(o) || strncmp(cb_name(o, a), "AmbushGate_Elevator", 19) || strstr(a, "RefProperty") ||
+                    !cb_is(o, "Actor") || actor_world(o) != w)
+                    continue;
+                g = o;
+            }
+        }
+        if (g)
+        {
+            rd_hide(g);
+            amb = 1;
+            cb_name(*(uint8_t**)(g + 0x10), a);
         }
     }
 }
+
+static void rd_fetch(const char* who)
+{
+    uint8_t* me = gu_pawn();
+    uint8_t* l[8];
+    int k = me ? cb_players(me, l) : 0;
+    int f = rd_visit == 1 && rd_st > 0 ? (rd_st == 3 && rd_did > 3 && rd_to ? rd_to : rd_fl) : rd_down ? 0 : -1;
+    if (f < 0)
+        return;
+    for (int i = 0; i < k && i < 8; i++)
+    {
+        char n[40];
+        if (l[i] == me || !de_pawn_name(l[i], n) || strcmp(n, who))
+            continue;
+        float a[3] = {i & 1 ? 45.f : -45.f, i & 2 ? 45.f : -45.f, 96}, v[3];
+        rd_hop = GetTickCount();
+        rd_at(rd_c[f], a, v);
+        wa_put(l[i], v[0], v[1], v[2]);
+    }
+}
+
+static void tw_inside(uint8_t* me);
 
 static void tw_tick(void)
 {
@@ -477,12 +461,12 @@ static void tw_tick(void)
         gate = 0;
         memset(put, 0, sizeof put);
         memset(tw_q, 0, sizeof tw_q);
-        memset(&bs[3], 0, sizeof bs[3]);
         return;
     }
     rd_tick(me, w, now);
     wd_tick(me, w);
-    if (now - t < 40)
+    tw_inside(me);
+    if (now - t < 15)
         return;
     t = now;
     uint8_t* l[8];
@@ -502,6 +486,8 @@ static void tw_tick(void)
             tw_next = rd_down = 0;
         if (in && rd_st != 3)
             rd_down = 0;
+        if (in && rd_visit == 1)
+            tw_first = 1;
         if (ap || in)
         {
             int st = ck_story(152);
@@ -512,6 +498,44 @@ static void tw_tick(void)
         }
         tw_mode = (ap || in) && !gate && ck_story(152) == 1 && (g_client || tw_first == 1) && !ex_level("TowerMission0") ? ap ? 1 : 2 : 0;
     }
+    if (!g_client && rd_down && now - came > 700 && now - came < 12000)
+    {
+        static DWORD pt;
+        char wn[80];
+        if (now - pt > 300 && strstr(cb_name(w, wn), "DT_Approach"))
+        {
+            pt = now;
+            for (int i = 0; i < k && i < 8; i++)
+            {
+                float* q = wa_loc(l[i]);
+                if (!q || tg_dead(l[i]) || rd_inside(rd_c[0], q) || opened)
+                    continue;
+                float a[3] = {i & 1 ? 45.f : -45.f, i & 2 ? 45.f : -45.f, 96}, v[3];
+                if (k == 1)
+                    a[0] = a[1] = 0;
+                rd_at(rd_c[0], a, v);
+                wa_put(l[i], v[0], v[1], v[2]);
+            }
+        }
+    }
+    {
+        static uint8_t* lw;
+        if (rd_down && lw != w && now - came > 700 && now - came < 12000)
+        {
+            float* q = wa_loc(me);
+            char wn[80];
+            if (q && rd_inside(rd_c[0], q) && strstr(cb_name(w, wn), "DT_Approach"))
+            {
+                lw = w;
+                rd_look(rd_c[0][3]);
+            }
+        }
+    }
+    {
+        char wn[80];
+        if (rd_down && now - came > 700 && now - came < 30000 && strstr(cb_name(w, wn), "DT_Approach"))
+            rd_lost(me, rd_c[0], 0, now);
+    }
     if (gate && !g_client && now - gate > 2600)
     {
         gate = 0;
@@ -519,31 +543,19 @@ static void tw_tick(void)
         ex_go(14);
         return;
     }
+    {
+        static DWORD gc;
+        if (tw_mode == 1 && gc != came)
+        {
+            gc = came;
+            rd_gold(rd_c[0]);
+        }
+    }
     if (tw_mode == 1)
         tw_way(w);
     float* z = wa_loc(me);
     if (!tw_mode || !z)
         return;
-    const float* T = tw_mode == 1 ? rd_c[0] : rd_T;
-    if (tw_mode == 1 && !g_client && rd_down && now - came > 7000)
-        for (int i = 0; i < k && i < 8; i++)
-        {
-            int had = 0;
-            for (int j = 0; j < 8; j++)
-                if (put[j] == l[i])
-                    had = 1;
-            if (had || tg_dead(l[i]))
-                continue;
-            for (int j = 0; j < 8; j++)
-                if (!put[j])
-                {
-                    put[j] = l[i];
-                    break;
-                }
-            float a[3] = {i & 1 ? 45.f : -45.f, i & 2 ? 45.f : -45.f, 95}, v[3];
-            rd_at(rd_c[0], a, v);
-            wa_put(l[i], v[0], v[1], v[2]);
-        }
     if (tw_mode == 1 && !opened && !g_client)
         for (int i = 0; i < k; i++)
         {
@@ -557,66 +569,23 @@ static void tw_tick(void)
                 break;
             }
         }
-    int ok = tw_mode == 1 || rd_st == 2, inc = rd_inside(T, z),
-        fl = tw_mode == 1                ? 0
-             : fabsf(z[2] - 13200) < 350 ? 1
-             : fabsf(z[2] - 16230) < 350 ? 2
-                                         : -1;
-    float pt[3][3];
-    int n = 0, want = 0, pr = 0, a = -1;
-    char s[120] = "";
-    float at[3] = {0};
-    if (inc)
+    if (rd_visit == 1)
+        return;
+    int pr = rd_push(me, rd_inside(rd_c[0], z) ? rd_c[0] : NULL);
+    if (pr > 0)
     {
-        for (int i = 0; i < 3; i++)
-            rd_at(T, rd_b[i], pt[i]);
-        n = 3;
-        float q[3] = {168, -176, 214};
-        rd_at(T, q, at);
-        want = ok && tw_d(z, pt[2]) < 230;
-    }
-    else if (tw_mode == 2 && fl > 0 && fl != rd_fl)
-    {
-        rd_at(rd_g[fl], rd_cb[fl], pt[0]);
-        n = 1;
-        memcpy(at, pt[0], 12);
-        at[2] += 34;
-        want = ok && tw_d(z, pt[0]) < 220;
-    }
-    if (want)
-        a = tw_aim(me, (const float(*)[3])pt, n, &pr);
-    if (tw_press >= 0 && ok)
-    {
-        a = tw_press;
-        pr = 1;
-        n = 3;
-        tw_press = -1;
-    }
-    if (n == 3)
-    {
-        int c = 0;
-        for (int i = 2; i >= 0; i--)
-            c += snprintf(s + c, 120 - c, "%s%s%s", a == i ? "> " : "", tw_nm[i], i ? "\n" : "");
-    }
-    else
-        snprintf(s, 120, "Call the elevator");
-    bs_run(3, me, at, s, want ? 10 + n * 10 + a : bs[3].say, want);
-    if (pr && a >= 0)
-    {
-        int to = n == 3 ? a : fl;
-        if (n != 3 || to != (tw_mode == 1 ? 0 : rd_fl))
+        char m2[40] = "me";
+        de_pawn_name(me, m2);
+        rd_ear = 0;
+        rd_sound("Button", 0);
+        if (g_client)
         {
-            char m2[40] = "me";
-            de_pawn_name(me, m2);
-            if (g_client)
-            {
-                char m[80];
-                snprintf(m, 80, "V|N|%s|%d", m2, to);
-                tk_post(m);
-            }
-            else
-                tw_hear(m2, to);
+            char m[80];
+            snprintf(m, 80, "V|N|%s|%d", m2, pr);
+            tk_post(m);
         }
+        else
+            tw_hear(m2, pr);
     }
     if (g_client || gate)
         return;
@@ -629,57 +598,96 @@ static void tw_tick(void)
             {
                 continue;
             }
-            if (!ok || to == (tw_mode == 1 ? 0 : rd_fl))
+            if (to < 1)
                 continue;
-            if (tw_mode == 2 && to)
-            {
-                if (g_hosting)
-                {
-                    char m[40];
-                    snprintf(m, 40, "V|Z|%d|1", to);
-                    tk_post(m);
-                }
-                rd_begin(to);
-                continue;
-            }
-            int c = 0, al = 0;
-            for (int j = 0; j < k; j++)
-            {
-                float* e = wa_loc(l[j]);
-                if (!e || tg_dead(l[j]))
-                    continue;
-                al++;
-                if (rd_inside(T, e))
-                    c++;
-            }
-            if (c < al)
+            int in, al = rd_everyone(me, rd_c[0], &in);
+            if (in < al)
             {
                 char m[90];
-                snprintf(m, 90, "All players must be in the elevator: %d/%d", c, al);
+                snprintf(m, 90, "All players must be in the elevator: %d/%d", in, al);
                 tw_note(m);
                 continue;
             }
-            if (tw_mode == 2)
+            gate = now;
+            gto = to;
+            rd_ground(0);
+            if (g_hosting)
+                tk_post("V|Z|0|2");
+        }
+}
+
+static void tw_inside(uint8_t* me)
+{
+    if (rd_visit != 1 || rd_st < 2)
+        return;
+    float* z = wa_loc(me);
+    if (!z)
+        return;
+    int c = rd_car(z), fl = fabsf(z[2] - 13200) < 350 ? 1 : fabsf(z[2] - 16230) < 350 ? 2 : 0, to = -1, in = 0;
+    int p = rd_push(me, c ? rd_c[c] : NULL);
+    if (p >= 0 && c && p != (rd_st == 3 ? rd_to : rd_fl))
+    {
+        to = p;
+        in = 1;
+    }
+    if (!c && fl && fl != (rd_st == 3 ? rd_to : rd_fl) && rd_ring(me, fl))
+        to = fl;
+    if (to >= 0)
+    {
+        char m2[40] = "me";
+        de_pawn_name(me, m2);
+        int e = rd_ear;
+        rd_ear = c ? c : fl ? fl : rd_ear;
+        rd_sound("Button", 0);
+        rd_ear = e;
+        if (g_client)
+        {
+            char m[80];
+            snprintf(m, 80, "V|N|%s|%d", m2, to);
+            tk_post(m);
+        }
+        else
+            rd_ask(to, in);
+    }
+    if (g_client)
+        return;
+    uint8_t* l[8];
+    int k = cb_players(me, l);
+    for (int i = 0; i < 4; i++)
+        if (tw_q[i].who[0])
+        {
+            int in2 = 0;
+            for (int j = 0; j < k; j++)
             {
-                if (g_hosting)
-                    tk_post("V|Z|0|1");
-                rd_begin(0);
+                char n[40];
+                if (de_pawn_name(l[j], n) && !strcmp(n, tw_q[i].who))
+                    in2 = rd_car(wa_loc(l[j])) != 0;
             }
-            else
-            {
-                gate = now;
-                gto = to;
-                rd_ground(0);
-                if (g_hosting)
-                    tk_post("V|Z|0|2");
-            }
+            rd_ask(tw_q[i].to, in2);
+            tw_q[i].who[0] = 0;
         }
 }
 
 static const char* const pe_cls[2] = {"/Game/Blueprints/Characters/BP_TWD_EnemySurvivor_Beggar.BP_TWD_EnemySurvivor_Beggar_C",
                                       "/Game/Blueprints/Characters/BP_TWD_EnemySurvivor_Shakedown.BP_TWD_EnemySurvivor_Shakedown_C"};
 
-static uint8_t* pe_one(int kind, const float* at, float yaw)
+static int pe_ask(uint8_t* o, const char* fn)
+{
+    uint8_t* f = o ? de_method(o, fn) : NULL;
+    if (!f)
+        return -9;
+    _Alignas(16) uint8_t p[256] = {0};
+    o_PE(o, f, p);
+    return p[*(uint16_t*)(f + 0xB8)];
+}
+
+static uint8_t* pe_mind(uint8_t* o)
+{
+    uint8_t p[32] = {0};
+    return de_call(o, "GetPersonality", p) ? *(uint8_t**)p : NULL;
+}
+
+static uint8_t* pe_make(int kind, const float* at, float yaw)
 {
     uint8_t* sm = de_alive_of("TWDSpawnManager");
     uint8_t* c = de_load(pe_cls[kind]);
@@ -706,6 +714,57 @@ static uint8_t* pe_one(int kind, const float* at, float yaw)
         de_call(o, "SpawnDefaultController", q);
     }
     return o;
+}
+
+static uint8_t* pe_one(int kind, const float* at, float yaw)
+{
+    uint8_t* o = NULL;
+    for (int i = 0; i < 12; i++)
+    {
+        o = pe_make(kind, at, yaw);
+        if (!o || !kind || !obj_alive(o))
+            return o;
+        if (pe_ask(o, "DoesRequireInventory") == 1)
+        {
+            return o;
+        }
+        if (i < 11)
+        {
+            uint8_t q[16] = {0};
+            de_call(o, "K2_DestroyActor", q);
+        }
+    }
+    uint8_t q[16] = {0};
+    de_call(o, "K2_DestroyActor", q);
+    return NULL;
+}
+
+static struct
+{
+    uint8_t* m;
+    DWORD t;
+} pe_fl[8];
+
+static void pe_stay(uint8_t* m, uint8_t* f, uint8_t* parms)
+{
+    uint8_t* r = parms + *(uint16_t*)(f + 0xB8);
+    if (!*r || !cb_is(m, "BP_Personality_Beggar_C") || wa_bit(m, "bBegIntroBarkDone") == 1 || pe_ask(m, "TookDamage") == 1 ||
+        pe_ask(m, "IsTargetPlayer") != 1)
+        return;
+    int s = -1;
+    DWORD now = GetTickCount();
+    for (int i = 0; i < 8; i++)
+        if (pe_fl[i].m == m)
+            s = i;
+    for (int i = 0; i < 8 && s < 0; i++)
+        if (!pe_fl[i].m || now - pe_fl[i].t > 60000)
+        {
+            s = i;
+            pe_fl[i].m = m;
+            pe_fl[i].t = now;
+        }
+    if (s >= 0 && now - pe_fl[s].t < 25000)
+        *r = 0;
 }
 
 static int pe_count(int kind)
@@ -779,8 +838,35 @@ static int pe_spot(float* out)
     return got;
 }
 
+static void pe_link(void)
+{
+    static DWORD t;
+    DWORD now = GetTickCount();
+    if (now - t < 2000)
+        return;
+    t = now;
+    uint8_t* me = gu_pawn();
+    if (!cb_names || !me || g_client)
+        return;
+    int i = 0;
+    uint8_t* o;
+    char c[80];
+    g_pe_flee = NULL;
+    while ((o = gx_next(&i, cx_f("BP_TWD_EnemySurvivor_Beggar_C", 1))))
+    {
+        if (!obj_alive(o) || actor_world(o) != actor_world(me) || !cb_is(o, "BP_TWD_EnemySurvivor_Beggar_C"))
+            continue;
+        uint8_t* m = pe_mind(o);
+        if (!m || !obj_alive(m) || strcmp(cb_name(*(uint8_t**)(m + 0x10), c), "BP_Personality_Beggar_C"))
+            continue;
+        g_pe_flee = de_method(m, "ShouldFlee");
+        return;
+    }
+}
+
 static void pe_tick(void)
 {
+    pe_link();
     static DWORD t, from;
     static uint8_t* world;
     static int done, want[2];
@@ -798,7 +884,8 @@ static void pe_tick(void)
         want[1] = rand() % 100 < 40;
         char mn[80];
         cb_name(w, mn);
-        if (strstr(mn, "Map_Master") && !strstr(mn, "Tower") && !strstr(mn, "Hub") && !strstr(mn, "WaveMode"))
+        if (strstr(mn, "Map_Master") && !strstr(mn, "Tower") && !strstr(mn, "Hub") && !strstr(mn, "FQ_Hotel") && !strstr(mn, "Prologue") &&
+            !strstr(mn, "WaveMode"))
             for (int i = 0; i < 2; i++)
             {
                 uint8_t* c = de_load(pe_cls[i]);
@@ -820,8 +907,14 @@ static void pe_tick(void)
     char n[80];
     cb_name(w, n);
     done = !early;
-    if (!strstr(n, "Map_Master") || strstr(n, "Tower") || strstr(n, "Hub") || strstr(n, "WaveMode"))
+    if (!strstr(n, "Map_Master") || strstr(n, "Tower") || strstr(n, "Hub") || strstr(n, "WaveMode") || strstr(n, "FQ_Hotel") ||
+        strstr(n, "Prologue") || strstr(n, "Prelude") || strstr(n, "Tutorial"))
         return;
+    if (!sc_here(me))
+    {
+        done = 0;
+        return;
+    }
     int m = 100, b = pe_count(0), s = pe_count(1);
     float at[3];
     (void)m;
@@ -841,6 +934,265 @@ static void pe_tick(void)
     }
     if (!want[0] && !want[1])
         done = 1;
+}
+
+static uint8_t* ec_lv(uint8_t* me)
+{
+    int i = 0;
+    uint8_t* o;
+    while ((o = gx_next(&i, CX("CH2_Hub_Dissidents_C", 0))))
+        if (obj_alive(o) && actor_world(o) == actor_world(me))
+            return o;
+    return NULL;
+}
+
+static uint8_t* ec_get(uint8_t* lv, const char* n)
+{
+    char b[160];
+    snprintf(b, 160, "%s_ExecuteUbergraph_CH2_Hub_Dissidents_RefProperty", n);
+    uint8_t* o = de_member(lv, b);
+    return o && obj_alive(o) ? o : NULL;
+}
+
+
+static uint8_t* ec_anim(uint8_t* e)
+{
+    uint8_t* m = de_member(e, "Mesh");
+    uint64_t r[4] = {0};
+    uint8_t* an = m && de_call(m, "GetAnimInstance", r) ? (uint8_t*)r[0] : NULL;
+    return an && obj_alive(an) ? an : NULL;
+}
+
+static int ec_on(uint8_t* an, uint8_t* mon)
+{
+    uint8_t* f = an && mon ? de_method(an, "Montage_IsPlaying") : NULL;
+    if (!f)
+        return 0;
+    uint8_t p[64] = {0};
+    memcpy(p, &mon, 8);
+    o_PE(an, f, p);
+    return p[*(uint16_t*)(f + 0xB8)] & 1;
+}
+
+static void ec_free(uint8_t* lv)
+{
+    static const char* const n[3] = {"FixEchosLocTimer1", "FixEchosLocTimer2", "FixBarnesLocTimer1"};
+    uint8_t* k = de_object("Default__KismetSystemLibrary");
+    uint8_t* f = k ? de_method(k, "K2_ClearTimerHandle") : NULL;
+    if (!f)
+        return;
+    for (int i = 0; i < 3; i++)
+    {
+        int o = cb_prop(lv, n[i]);
+        if (!o || !*(uint64_t*)(lv + o))
+            continue;
+        uint8_t p[64] = {0};
+        memcpy(p + ob_at(f, "WorldContextObject"), &lv, 8);
+        memcpy(p + ob_at(f, "Handle"), lv + o, 8);
+        o_PE(k, f, p);
+        memset(lv + o, 0, 8);
+    }
+}
+
+static uint8_t* ec_still[2];
+
+static void ec_lock(uint8_t* e, int k, int on)
+{
+    uint8_t* mv = de_member(e, "CharacterMovement");
+    int mo = mv ? cb_prop(mv, "MovementMode") : 0;
+    if (!mo)
+        return;
+    if (on)
+    {
+        if (mv[mo] != 0)
+        {
+            uint8_t q[16] = {0};
+            de_call(mv, "DisableMovement", q);
+            de_call(mv, "StopMovementImmediately", q);
+        }
+        ec_still[k] = e;
+    }
+    else if (ec_still[k] == e)
+    {
+        ec_still[k] = NULL;
+        if (mv[mo] == 0)
+        {
+            uint8_t q[16] = {0};
+            q[0] = 1;
+            de_call(mv, "SetMovementMode", q);
+        }
+    }
+}
+
+static uint8_t* ec_now(uint8_t* e)
+{
+    char a[80];
+    uint8_t q[32] = {0};
+    uint8_t* m = de_call(e, "GetCurrentMontage", q) ? *(uint8_t**)q : NULL;
+    return m && obj_alive(m) && cb_is(m, "AnimMontage") && strncmp(cb_name(m, a), "ADD_", 4) ? m : NULL;
+}
+
+static float ec_far(uint8_t* a, uint8_t* b)
+{
+    HiTf x, y;
+    return a && b && hi_tf(a, "GetTransform", &x) && hi_tf(b, "GetTransform", &y)
+               ? hypotf(x.p[0] - y.p[0], x.p[1] - y.p[1]) + (fabsf(x.p[2] - y.p[2]) > 130 ? 1e6f : 0)
+               : 1e9f;
+}
+
+static void ec_keep(uint8_t* me)
+{
+    static const struct
+    {
+        const char *who, *mark, *go;
+        int k;
+    } v[4] = {{"DLC2_NPC_Echo", "DLC2_Echo_Visit_1A_Mark_2", "EchoPlacesVisit2A", 0},
+              {"DLC2_NPC_Echo", "DLC2_Echo_Visit_1A_Mark_3", "DissidentOnlyEcho", 0},
+              {"DLC2_NPC_Barnes", "DLC2_Barnes_Visit_1A_Mark_2", "BarnesPlacesVisit2A", 1},
+              {"DLC2_NPC_Barnes", "DLC2_Barnes_Visit_1A_Mark_01", "BarnesPlacesVisit1A", 1}};
+
+    static const char* const who3[3] = {"DLC2_NPC_Echo", "DLC2_NPC_Barnes", "DLC2_NPC_Sable"};
+    static DWORD t, look, off[4], asked[4];
+    static uint8_t *lv, *fight, *exp[4];
+    static int was[2] = {-1, -1};
+    DWORD now = GetTickCount();
+    if (!me || now - t < 200)
+        return;
+    t = now;
+    char a[80];
+    if (!strstr(cb_name(actor_world(me), a), "Hub"))
+    {
+        lv = NULL;
+        return;
+    }
+    if (!lv || !obj_alive(lv) || actor_world(lv) != actor_world(me))
+    {
+        lv = NULL;
+        if (now - look < 1500)
+            return;
+        look = now;
+        lv = ec_lv(me);
+        memset(off, 0, sizeof off);
+        memset(asked, 0, sizeof asked);
+        memset(exp, 0, sizeof exp);
+        was[0] = was[1] = -1;
+        fight = NULL;
+        if (!lv)
+            return;
+    }
+    if (g_client)
+        ec_free(lv);
+    if (fight == lv)
+        return;
+    for (int i = 0; i < 3; i++)
+    {
+        uint8_t* e = ec_get(lv, who3[i]);
+        uint8_t* m = e ? pe_mind(e) : NULL;
+        if (e && (tg_dead(e) || (m && obj_alive(m) && (pe_ask(m, "TookDamage") == 1 || pe_ask(m, "GetCharacterReaction") == 1))))
+            fight = lv;
+    }
+    if (fight == lv)
+    {
+        for (int i = 0; i < 2 && !g_client; i++)
+        {
+            uint8_t* e = ec_get(lv, who3[i]);
+            if (e && !tg_dead(e))
+                ec_lock(e, i, 0);
+        };
+        return;
+    }
+    for (int k = 0; k < 2; k++)
+    {
+        uint8_t* e = ec_get(lv, who3[k]);
+        if (!e || wa_bit(e, "bHidden") == 1)
+            continue;
+        int s = -1;
+        float bd = 72;
+        for (int i = 0; i < 4; i++)
+            if (v[i].k == k)
+            {
+                float d = ec_far(e, ec_get(lv, v[i].mark));
+                if (d < bd)
+                {
+                    bd = d;
+                    s = i;
+                }
+            }
+        if (!k && s != 1)
+        {
+            float one = ec_far(e, ec_get(lv, "DLC2_Echo_Visit_1A_Mark_01"));
+            if (g_client ? one < bd : ec_far(ec_get(lv, "DLC2_EchoChair"), ec_get(lv, "DLC2_EchoChair_Mark_2")) > 10)
+                s = -1;
+            else if (!g_client && bd < 72)
+                s = 0;
+        }
+        if (s < 0)
+        {
+            was[k] = -1;
+            continue;
+        }
+        uint8_t* mk = ec_get(lv, v[s].mark);
+        if (!g_client)
+        {
+            ec_lock(e, k, 1);
+            if (bd > 3)
+            {
+                HiTf x, y;
+                uint8_t* f = de_method(e, "K2_SetActorTransform");
+                if (f && hi_tf(e, "GetTransform", &x) && hi_tf(mk, "GetTransform", &y))
+                {
+                    _Alignas(16) uint8_t q[512] = {0};
+                    memcpy(y.s, x.s, 12);
+                    memcpy(q + ob_at(f, "NewTransform"), &y, 48);
+                    q[ob_at(f, "bTeleport")] = 1;
+                    o_PE(e, f, q);
+                }
+            }
+        }
+        uint8_t* an = ec_anim(e);
+        uint8_t* cur = ec_now(e);
+        if (!an)
+            continue;
+        if (was[k] != s)
+        {
+            was[k] = s;
+            off[s] = 0;
+            exp[s] = NULL;
+            asked[s] = 0;
+        }
+        if (exp[s] && !obj_alive(exp[s]))
+            exp[s] = NULL;
+        if (!exp[s])
+        {
+            if (g_client && !asked[s])
+            {
+                asked[s] = now;
+                uint8_t w[64] = {0};
+                de_call(lv, v[s].go, w);
+                ec_free(lv);
+            }
+            else if (cur && (!g_client || now - asked[s] > 250))
+                exp[s] = cur;
+            continue;
+        }
+        if (ec_on(an, exp[s]) || cur)
+        {
+            off[s] = 0;
+            continue;
+        }
+        if (!off[s])
+        {
+            off[s] = now;
+            continue;
+        }
+        if (now - off[s] < 700)
+            continue;
+        off[s] = 0;
+        uint8_t w[64] = {0};
+        de_call(lv, v[s].go, w);
+        if (g_client)
+            ec_free(lv);
+    }
 }
 
 static const char* const ht_n[2] = {"BP_AlterHat_C", "BP_FisherMansHat_C"};
@@ -1375,8 +1727,8 @@ static uint8_t* el_mem(uint8_t* o, const char* name)
     uint64_t n = gu_name(name);
     if (!o || !n)
         return NULL;
-    for (uint8_t* c = *(uint8_t**)(o + 0x10); c; c = *(uint8_t**)(c + 0x40))
-        for (uint8_t* p = *(uint8_t**)(c + 0x50); p; p = *(uint8_t**)(p + 0x20))
+    for (uint8_t* c = *(uint8_t**)(o + 0x10); !CB_BAD(c); c = *(uint8_t**)(c + 0x40))
+        for (uint8_t* p = *(uint8_t**)(c + 0x50); !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
             if (*(uint64_t*)(p + 0x28) == n)
                 return *(uint8_t**)(o + *(int32_t*)(p + 0x4C));
     return NULL;
@@ -1464,6 +1816,15 @@ static void el_tick(void)
     }
     if (el_end == 9)
         return;
+    if (rd_visit == 1 && el_end < 2)
+    {
+        el_end = 2;
+        el_go = 1;
+        el_went = now;
+        if (!g_client)
+            el_safe(0);
+        return;
+    }
     if (el_late == 2 && el_tl && obj_alive(el_tl))
     {
         el_late = 0;
@@ -1613,11 +1974,6 @@ static void el_tick(void)
     }
 }
 
-static int el_tl_busy(void)
-{
-    return (g_hosting || g_client) && el_end < 2;
-}
-
 #include "lift.c"
 #include "lamp.c"
 #include "crew.c"
@@ -1679,6 +2035,11 @@ static int ex_do(char k, char** f, int n)
     if (k == 'w' && n >= 4)
     {
         sh_hear(f, n);
+        return 1;
+    }
+    if (k == 'f' && n >= 4)
+    {
+        lu_hear(f);
         return 1;
     }
     if (k == 'G' && n >= 10)
@@ -1928,6 +2289,8 @@ static void pg_solo(void)
 
 static void ex_tick(void)
 {
+    if (cb_names)
+        ec_keep(gu_pawn());
     hd_tick();
     gx_tick();
     hi_tick();

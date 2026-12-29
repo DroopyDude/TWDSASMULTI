@@ -13,7 +13,7 @@ static struct
     DWORD seen;
 } cr[CR_MAX];
 
-static int cr_n, cr_acc, cr_total;
+static int cr_n, cr_acc, cr_acw, cr_total;
 static uint8_t* cr_world;
 static DWORD cr_came;
 
@@ -24,8 +24,8 @@ static uint8_t* cr_prop(uint8_t* o, const char* n)
     QkE* e = qk_at(*(uint8_t**)(o + 0x10), qk_hash(n, 7), &hit);
     if (hit && e->v)
         return (uint8_t*)(uintptr_t)e->v;
-    for (uint8_t* c = *(uint8_t**)(o + 0x10); c; c = *(uint8_t**)(c + 0x40))
-        for (uint8_t* p = *(uint8_t**)(c + 0x50); p; p = *(uint8_t**)(p + 0x20))
+    for (uint8_t* c = *(uint8_t**)(o + 0x10); !CB_BAD(c); c = *(uint8_t**)(c + 0x40))
+        for (uint8_t* p = *(uint8_t**)(c + 0x50); !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
             if (!strcmp(cb_name(p + 0x10, a), n))
             {
                 qk_val(e, (int64_t)(uintptr_t)p, 0);
@@ -46,8 +46,8 @@ static int cr_set(uint8_t* from, uint8_t* to, const char* n, int size)
 static void cr_bits(uint8_t* from, uint8_t* to)
 {
     char a[80];
-    for (uint8_t* c = *(uint8_t**)(from + 0x10); c; c = *(uint8_t**)(c + 0x40))
-        for (uint8_t* p = *(uint8_t**)(c + 0x50); p; p = *(uint8_t**)(p + 0x20))
+    for (uint8_t* c = *(uint8_t**)(from + 0x10); !CB_BAD(c); c = *(uint8_t**)(c + 0x40))
+        for (uint8_t* p = *(uint8_t**)(c + 0x50); !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
         {
             cb_name(p + 0x10, a);
             if (strncmp(a, "BP_Is", 5) && strcmp(a, "AggressivelyDefendCombatVolumes") && strcmp(a, "bNeverSignificant"))
@@ -114,6 +114,25 @@ static int cr_fits(uint8_t* o, int* placed)
     return !tg_dead(o);
 }
 
+static int cr_open(uint8_t* o, const float* from, const float* to)
+{
+    static uint8_t *ns, *f;
+    if (!ns || !obj_alive(ns))
+    {
+        ns = de_object("Default__NavigationSystemV1");
+        f = ns ? de_method(ns, "NavigationRaycast") : NULL;
+    }
+    if (!f)
+        return 1;
+    uint8_t p[128] = {0};
+    float a[3] = {from[0], from[1], from[2] - 88}, b[3] = {to[0], to[1], to[2]};
+    memcpy(p + ob_at(f, "WorldContextObject"), &o, 8);
+    memcpy(p + ob_at(f, "RayStart"), a, 12);
+    memcpy(p + ob_at(f, "RayEnd"), b, 12);
+    o_PE(ns, f, p);
+    return !(p[*(uint16_t*)(f + 0xB8)] & 1);
+}
+
 static int cr_spot(uint8_t* o, float* out)
 {
     static uint8_t *ns, *f;
@@ -127,18 +146,20 @@ static int cr_spot(uint8_t* o, float* out)
         return 0;
     float best = 0;
     int ok = 0;
-    for (int i = 0; i < 14; i++)
+    for (int i = 0; i < 26; i++)
     {
         uint8_t p[128] = {0};
         *(uint8_t**)(p + ob_at(f, "WorldContextObject")) = o;
         memcpy(p + ob_at(f, "Origin"), z, 12);
-        *(float*)(p + ob_at(f, "Radius")) = i < 10 ? 330.f : 550.f;
+        *(float*)(p + ob_at(f, "Radius")) = i < 10 ? 330.f : i < 18 ? 550.f : 200.f;
         o_PE(ns, f, p);
         if (!p[ob_at(f, "ReturnValue")])
             continue;
         float v[3];
         memcpy(v, p + ob_at(f, "RandomLocation"), 12);
         if (fabsf(v[2] + 92 - z[2]) > 70)
+            continue;
+        if (!cr_open(o, z, v))
             continue;
         float d = sqrtf(powf(v[0] - z[0], 2) + powf(v[1] - z[1], 2));
         if (d < 85)
@@ -233,6 +254,39 @@ static uint8_t* cr_make(uint8_t* o, const float* at)
     return n;
 }
 
+static int cr_walks(uint8_t* o)
+{
+    char c[80], n[256];
+    cb_name(*(uint8_t**)(o + 0x10), c);
+    if (strncmp(c, "BP_TWD_", 7) || !strstr(c, "Walker") || wa_bit(o, "bNetStartup") != 1 || wa_bit(o, "bHidden") == 1 ||
+        !gr_name(o, n, 256) || strncmp(n, "BP_TWD_", 7))
+        return 0;
+    uint8_t* k = de_member(o, "Controller");
+    return k && obj_alive(k) && !sm_obj(o, "GetAttachParentActor") && !tg_dead(o);
+}
+
+static int cr_share(int kind, int pct)
+{
+    int* a = kind == 2 ? &cr_acw : &cr_acc;
+    int w = 0;
+    *a += pct - 100;
+    while (*a >= 100 && w < 4)
+    {
+        w++;
+        *a -= 100;
+    }
+    if (*a < 0)
+        *a = 0;
+    return w;
+}
+
+static int cr_zombies(void)
+{
+    uint8_t* me = gu_pawn();
+    uint8_t* l[8];
+    return sc_walkers(me ? cb_players(me, l) : 2);
+}
+
 static void cr_find(void)
 {
     static int lvl;
@@ -255,25 +309,48 @@ static void cr_find(void)
     }
     DWORD now = GetTickCount();
     int pct = sc_people(), nw = 0, pl = 0;
-    static int was;
-    if (pct != was)
+    static int was, wasw;
+    int pw2 = cr_zombies();
+    if (pct != was || pw2 != wasw)
     {
         was = pct;
-        cr_acc = 0;
+        wasw = pw2;
+        cr_acc = cr_acw = 0;
         for (int j = 0; j < cr_n; j++)
         {
-            int k = 0;
-            cr_acc += pct - 100;
-            while (cr_acc >= 100 && k < 4)
-            {
-                k++;
-                cr_acc -= 100;
-            }
-            if (cr_acc < 0)
-                cr_acc = 0;
+            int k = cr_share(cr[j].kind, cr[j].kind == 2 ? pw2 : pct);
             cr[j].want = k > cr[j].made ? k : cr[j].made;
             cr[j].tries = 0;
         }
+    }
+    int nz = 0;
+    for (int i = 0; i < g_skn[SK_WALKER]; i++)
+    {
+        uint8_t* o = g_sk[SK_WALKER][i];
+        if (!obj_alive(o) || actor_world(o) != cr_world)
+            continue;
+        int k = -1;
+        for (int j = 0; j < cr_n && k < 0; j++)
+        {
+            if (cr[j].o == o)
+                k = j;
+            for (int c = 0; c < 4; c++)
+                if (cr[j].copy[c] == o)
+                    k = j;
+        }
+        if (k >= 0 || cr_n >= CR_MAX || !cr_walks(o))
+            continue;
+        memset(&cr[cr_n], 0, sizeof cr[0]);
+        cr[cr_n].o = o;
+        cr[cr_n].kind = 2;
+        cr[cr_n].placed = 1;
+        cr[cr_n].seen = now;
+        float* z = wa_loc(o);
+        if (z)
+            memcpy(cr[cr_n].at, z, 12);
+        cr[cr_n].want = cr_share(2, pw2);
+        cr_n++;
+        nz++;
     }
     for (int i = 0; i < g_skn[SK_NPC]; i++)
     {
@@ -304,14 +381,7 @@ static void cr_find(void)
         int b = cb_prop(o, "DefaultBehavior");
         cr[cr_n].beh = b ? o[b] : 0;
         cr[cr_n].path = de_member(o, "PathObject");
-        cr_acc += pct - 100;
-        while (cr_acc >= 100 && cr[cr_n].want < 4)
-        {
-            cr[cr_n].want++;
-            cr_acc -= 100;
-        }
-        if (cr_acc < 0)
-            cr_acc = 0;
+        cr[cr_n].want = cr_share(1, pct);
         cr_n++;
         nw++;
         pl += placed;
@@ -328,7 +398,7 @@ static void cr_mirror(int i)
         return;
     float d = sqrtf(powf(z[0] - cr[i].at[0], 2) + powf(z[1] - cr[i].at[1], 2) + powf(z[2] - cr[i].at[2], 2));
     memcpy(cr[i].at, z, 12);
-    if (!cr[i].made)
+    if (!cr[i].made || cr[i].kind == 2)
         return;
     int b = cb_prop(o, "DefaultBehavior");
     uint8_t* pa = de_member(o, "PathObject");
@@ -386,7 +456,7 @@ static void cr_tick(void)
         cr_world = w;
         cr_came = now;
         cr_n = 0;
-        cr_acc = 0;
+        cr_acc = cr_acw = 0;
         cr_total = 0;
         f = now;
         return;

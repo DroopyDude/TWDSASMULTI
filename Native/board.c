@@ -86,11 +86,6 @@ static int bd_on(uint8_t* skiff, uint8_t* pawn)
     o_PE(km, fi, k2);
     float o[3];
     memcpy(o, k2 + ob_parm(fi, "ReturnValue"), 12);
-    static DWORD lt;
-    if (g_wa_watch && GetTickCount() - lt > 1500)
-    {
-        lt = GetTickCount();
-    }
     return o[0] > mn[0] - 40 && o[0] < mx[0] + 40 && o[1] > mn[1] - 40 && o[1] < mx[1] + 40 && o[2] > mn[2] - 60 && o[2] < mx[2] + 250;
 }
 

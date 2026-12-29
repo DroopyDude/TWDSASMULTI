@@ -111,11 +111,114 @@ static void pl_where(uint64_t a, char* o)
         o[0] = 0;
 }
 
+static uint64_t pl_m0, pl_m1;
+static volatile LONG pl_saved;
+
+static int pl_mine(uint64_t a)
+{
+    return a >= pl_m0 && a < pl_m1;
+}
+
+static int pl_up(CONTEXT* c)
+{
+    DWORD64 b = 0, fr = 0;
+    void* hd = NULL;
+    if (IsBadReadPtr((void*)(uintptr_t)c->Rsp, 8))
+        return 0;
+    RUNTIME_FUNCTION* f = RtlLookupFunctionEntry(c->Rip, &b, NULL);
+    if (f)
+        RtlVirtualUnwind(0, b, c->Rip, f, c, &hd, &fr, NULL);
+    else
+    {
+        c->Rip = *(uint64_t*)(uintptr_t)c->Rsp;
+        c->Rsp += 8;
+    }
+    return c->Rip > 0x10000;
+}
+
+static void pl_trail(const CONTEXT* from, char* o, int size)
+{
+    CONTEXT c = *from;
+    int k = 0;
+    char w[130];
+    o[0] = 0;
+    for (int i = 0; i < 24 && k < size - 100; i++)
+    {
+        if (i && !pl_up(&c))
+            break;
+        pl_where(c.Rip, w);
+        if (!w[0])
+        {
+            if (i)
+                break;
+            continue;
+        }
+        if (!_strnicmp(w, "KERNEL32", 8) || !_strnicmp(w, "ntdll", 5))
+            break;
+        k += snprintf(o + k, size - k, " %s",
+                      !_strnicmp(w, "TWD-Win64-Shipping.exe", 22) ? w + 22
+                      : !_strnicmp(w, "XINPUT1_3.dll", 13)        ? w + 9
+                                                                  : w);
+    }
+}
+
+static int pl_save(EXCEPTION_POINTERS* e)
+{
+    static char none[96];
+    if (!pl_m0 || e->ExceptionRecord->ExceptionCode != 0xC0000005)
+        return 0;
+    CONTEXT c = *e->ContextRecord;
+    int i = 0;
+    if (!pl_mine(c.Rip))
+    {
+        char w[130];
+        pl_where(c.Rip, w);
+        if (_strnicmp(w, "msvcrt", 6) && _strnicmp(w, "ucrtbase", 8))
+            return 0;
+        while (i++ < 4 && !pl_mine(c.Rip))
+            if (!pl_up(&c))
+                return 0;
+        if (!pl_mine(c.Rip))
+            return 0;
+    }
+    if (c.Rip >= (uint64_t)(uintptr_t)obj_live && c.Rip < (uint64_t)(uintptr_t)obj_live + 0x40)
+    {
+        if (!pl_up(&c))
+            return 0;
+        c.Rax = 0;
+        *e->ContextRecord = c;
+        return 1;
+    }
+    LONG n = InterlockedIncrement(&pl_saved);
+    if (n > 20000)
+        return 0;
+    DWORD64 b = 0;
+    RUNTIME_FUNCTION* f = RtlLookupFunctionEntry(c.Rip, &b, NULL);
+    if (!f)
+        return 0;
+    uint64_t at = b + f->BeginAddress;
+    if (n <= 12)
+    {
+        char s[900];
+        pl_trail(e->ContextRecord, s, sizeof s);
+        plog("Skipped a problem at%s", s);
+    }
+    if (!pl_up(&c))
+        return 0;
+    c.Rax = at == (uint64_t)(uintptr_t)cb_name ? (uint64_t)(uintptr_t)none : 0;
+    memset(&c.Xmm0, 0, sizeof c.Xmm0);
+    none[0] = 0;
+    *e->ContextRecord = c;
+    return 1;
+}
+
 static LONG CALLBACK pl_crash(EXCEPTION_POINTERS* e)
 {
     DWORD c = e->ExceptionRecord->ExceptionCode;
     if (pl_dead || (c != 0xC0000005 && c != 0xC000001D && c != 0xC0000094 && c != 0x4000 && c != 0x8000))
         return EXCEPTION_CONTINUE_SEARCH;
+    if (pl_save(e))
+        return EXCEPTION_CONTINUE_EXECUTION;
     char w[130], f[130] = "";
     uint64_t ip = e->ContextRecord->Rip, sp = e->ContextRecord->Rsp;
     pl_where(ip, w);
@@ -139,17 +242,8 @@ static LONG CALLBACK pl_crash(EXCEPTION_POINTERS* e)
              (unsigned long long)(e->ExceptionRecord->NumberParameters > 1 ? e->ExceptionRecord->ExceptionInformation[1] : 0));
     if (c == 0xC0000005)
     {
-        char l[700];
-        int k = 0;
-        l[0] = 0;
-        for (int i = 0, g = 0; i < 400 && g < 12; i++)
-        {
-            uint64_t v = ((uint64_t*)(uintptr_t)sp)[i];
-            if (v < (uint64_t)(uintptr_t)g_base + 0x1000 || v > (uint64_t)(uintptr_t)g_base + 0x5100000)
-                continue;
-            g++;
-            k += snprintf(l + k, sizeof l - k, " %llX", (unsigned long long)(v - (uint64_t)(uintptr_t)g_base));
-        }
+        char l[900];
+        pl_trail(e->ContextRecord, l, sizeof l);
         plog("Stack:%s", l);
     }
     return EXCEPTION_CONTINUE_SEARCH;
@@ -160,6 +254,15 @@ static void pl_tick(uint8_t* self)
     if (!pl_facts)
     {
         pl_facts = 1;
+        {
+            HMODULE m = NULL;
+            if (GetModuleHandleExA(6, (LPCSTR)(uintptr_t)pl_crash, &m) && m)
+            {
+                IMAGE_NT_HEADERS* h = (IMAGE_NT_HEADERS*)((uint8_t*)m + ((IMAGE_DOS_HEADER*)m)->e_lfanew);
+                pl_m0 = (uint64_t)(uintptr_t)m;
+                pl_m1 = pl_m0 + h->OptionalHeader.SizeOfImage;
+            }
+        }
         AddVectoredExceptionHandler(1, pl_crash);
         DISPLAY_DEVICEA d;
         memset(&d, 0, sizeof d);
@@ -224,7 +327,7 @@ static void pl_tick(uint8_t* self)
     {
         int mp = g_solo || g_hosting || g_client || g_trial;
         pl_new(mp ? 1 : 2);
-        plog(mp ? "Multiplayer" : "Singleplayer");
+        plog(mp && !(g_trial && !g_solo && !g_hosting && !g_client) ? "Multiplayer" : "Singleplayer");
     }
     plog("Loaded %s", m);
 }

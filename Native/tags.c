@@ -370,13 +370,6 @@ static void nt_tick(void)
         float at[3] = {hp3[0], hp3[1], hp3[2] + (ht_on(t->name) ? 37 : 25)}, d[3] = {cam[0] - at[0], cam[1] - at[1], cam[2] - at[2]};
         float r = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
         int show = allow && t->hp > 0 && r > 40 && r < g_me.tagdist * 100.f && (t->los || (walls && tg_zone(me) == tg_zone(t->pawn)));
-        {
-            static DWORD wt;
-            if (g_wa_watch && now - wt > 900)
-            {
-                wt = now;
-            }
-        }
         nt_vis(t, show);
         if (!show)
             continue;

@@ -158,6 +158,34 @@ static void patch_client_sight(void)
     write_code(g_base + 0x1F36EB4, j, 14);
 }
 
+static void patch_stuck_blade(void)
+{
+    static const uint8_t orig[20] = {0x41, 0x38, 0xAB, 0xB0, 0x11, 0x00, 0x00, 0x0F, 0x84, 0xCD,
+                                     0x03, 0x00, 0x00, 0x80, 0xB9, 0x28, 0x19, 0x00, 0x00, 0x03};
+    if (!verify("StuckBlade", 0x214082B, orig, sizeof orig))
+        return;
+    uint8_t* t = cave(64);
+    size_t i = 0;
+    uint64_t out = (uint64_t)(g_base + 0x2140C05);
+    t[i++] = 0x4D;
+    t[i++] = 0x85;
+    t[i++] = 0xDB;
+    t[i++] = 0x74;
+    t[i++] = 30;
+    memcpy(t + i, orig, 7);
+    i += 7;
+    t[i++] = 0x74;
+    t[i++] = 21;
+    memcpy(t + i, orig + 13, 7);
+    i += 7;
+    i += emit_absjmp(t + i, (uint64_t)(g_base + 0x214083F));
+    i += emit_absjmp(t + i, out);
+    uint8_t j[20];
+    memset(j, 0x90, 20);
+    emit_absjmp(j, (uint64_t)t);
+    write_code(g_base + 0x214082B, j, 20);
+}
+
 static void patch_client_aimanager(void)
 {
     const uint32_t site = 0x208E8B5, back = 0x208E8C3;
@@ -471,22 +499,36 @@ static SOCKET WSAAPI h_socket(int af, int type, int proto)
     return s;
 }
 
+static volatile LONG g_game_udp = 7777, g_mp_port = 7778;
+
 static int WSAAPI h_bind(SOCKET s, const struct sockaddr* a, int l)
 {
     struct sockaddr_in lo;
+    int gp = 0;
     if (a && a->sa_family == AF_INET && l >= (int)sizeof lo)
     {
         memcpy(&lo, a, sizeof lo);
         int pt = ntohs(lo.sin_port);
-        if (pt >= 7777 && pt <= 7797 && lo.sin_addr.s_addr == INADDR_ANY)
+        if (pt >= 7777 && pt < 8800 && lo.sin_addr.s_addr == INADDR_ANY)
         {
             lo.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
             a = (struct sockaddr*)&lo;
             l = sizeof lo;
+            gp = pt;
         }
     }
     int r = o_bind(s, a, l);
     int e = r ? WSAGetLastError() : 0;
+    if (!r && gp)
+    {
+        int ty = 0, tl = sizeof ty;
+        if (!getsockopt(s, SOL_SOCKET, SO_TYPE, (char*)&ty, &tl) && ty == SOCK_DGRAM)
+        {
+            LONG was = InterlockedExchange(&g_game_udp, gp);
+            if (was != gp || gp != 7777)
+                plog("Another program uses the usual port, using port %d", gp);
+        }
+    }
     char buf[64];
     addr_str(a, buf, sizeof buf);
     char cs[256];
@@ -494,6 +536,13 @@ static int WSAAPI h_bind(SOCKET s, const struct sockaddr* a, int l)
     if (r)
         WSASetLastError(e);
     return r;
+}
+
+static void net_plain(void)
+{
+    static const uint8_t was[9] = {0x4C, 0x8B, 0xE0, 0x48, 0x85, 0xC0, 0x0F, 0x84, 0x19}, go[2] = {0x90, 0xE9};
+    if (verify("PlainNetwork", 0x1686B1C, was, sizeof was) && write_code(g_base + 0x1686B22, go, 2))
+        ;
 }
 
 static int WSAAPI h_sendto(SOCKET s, const char* b, int l, int f, const struct sockaddr* a, int al)
@@ -561,9 +610,9 @@ typedef uint64_t (*fnBrowse)(void*, void*, void*, void*);
 static uint8_t* volatile g_world;
 static int g_hub_map;
 static int g_local_pause;
-static int g_is_flat, g_fakevr;
+static int g_is_flat;
 static volatile int g_dead_me;
-static int g_dev_go;
+static int g_go_now;
 static volatile DWORD g_auto_back;
 static volatile LONG g_route_lost;
 static void de_patience_live(void);
@@ -716,7 +765,7 @@ static void tr_browse(uint8_t* u)
     int mp = 0, tm = 0, tr = 0;
     if (!k && !has && g_host_next && !is_menu_map(map) && ss_trial(&tm, &tr))
     {
-        k = tm + 1;
+        k = tm ? 1 : 2;
         mp = 1;
         opening_set(0);
         tr_rules(tr ? 3 : 1);
@@ -1152,12 +1201,17 @@ static char h_GoNode(void* mm, int32_t node, char quiet)
 {
     uintptr_t ra = (uintptr_t)__builtin_return_address(0) - (uintptr_t)g_base;
     int story = ra > 0x2237000 && ra < 0x2239000;
-    int was = g_dev_go;
+    int was = g_go_now;
     if (story && g_hosting)
     {
-        g_dev_go = 1;
+        g_go_now = 1;
     }
-    if (g_client || (g_hosting && !g_solo && node >= 0 && !g_dev_go && !bd_all(1)))
+    if (g_trial && node >= 0 && !g_go_now)
+    {
+        tg_say("You can't use the skiff in The Trial.");
+        return 0;
+    }
+    if (g_client || (g_hosting && !g_solo && node >= 0 && !g_go_now && !bd_all(1)))
     {
         tg_say(g_client ? "Only the host can choose where to travel." : "All players must be on the skiff to travel.");
         return 0;
@@ -1167,7 +1221,7 @@ static char h_GoNode(void* mm, int32_t node, char quiet)
     char r = o_GoNode(mm, node, quiet);
     if (!r)
         hi_undo();
-    g_dev_go = was;
+    g_go_now = was;
     if (!r)
         g_trip = 0;
     return r;
@@ -1221,6 +1275,7 @@ static float* wa_loc(uint8_t* a);
 #include "gamefix.c"
 #include "held.c"
 #include "smooth.c"
+#include "clones.c"
 #include "rest.c"
 #include "extras.c"
 #include "custom.c"
@@ -1252,6 +1307,8 @@ static void apply_patches(void)
     patch_null_list_entry();
     patch_client_aimanager();
     patch_client_sight();
+    patch_stuck_blade();
+    wa_hook();
     patch_enum_wait();
     tk_hooks();
     sm_hook();
@@ -1262,12 +1319,14 @@ static void apply_patches(void)
     ck_hooks();
     sf_hooks();
     gd_hooks();
+    vf_hooks();
     patch_host_hands();
     patch_held_attach();
     patch_stash_slot();
     hook_browse();
     flat_mode();
     net_log();
+    net_plain();
     hook_net_diag();
     hook_travel_gate();
     mp_init();

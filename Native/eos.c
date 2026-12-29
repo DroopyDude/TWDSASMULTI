@@ -82,6 +82,7 @@ typedef struct
     char ids[40], pid[64];
     SOCKET udp;
     DWORD t;
+    int up;
 } EvPeer;
 
 typedef struct
@@ -457,7 +458,10 @@ static int ev_peer_add(EOS_ProductUserId id, int role)
     ev_p[i].t = GetTickCount();
     ev_p[i].live = 1;
     if (ev_p[i].udp == INVALID_SOCKET)
-        ev_p[i].udp = ev_udp(role == 1 ? 7777 : 0);
+    {
+        ev_p[i].up = role == 1 ? g_game_udp : 0;
+        ev_p[i].udp = ev_udp((USHORT)ev_p[i].up);
+    }
     return i;
 }
 
@@ -566,7 +570,7 @@ static void ev_on_frame(int peer, const uint8_t* d, uint32_t n)
         SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         struct sockaddr_in a = {0};
         a.sin_family = AF_INET;
-        a.sin_port = htons(7778);
+        a.sin_port = htons((USHORT)g_mp_port);
         a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         struct sockaddr_in me = {0};
         me.sin_family = AF_INET;
@@ -1111,6 +1115,28 @@ static void ev_vit_send(DWORD now)
             ev_send(i, 2, b, 1 + n * (int)sizeof(EvVit));
 }
 
+static void ev_give(int i, uint8_t* b, uint32_t n)
+{
+    if (ev_p[i].role == 1)
+    {
+        if (!ev_p[i].auth)
+            return;
+        int gp = g_game_udp;
+        if (ev_p[i].up != gp)
+        {
+            struct sockaddr_in a = {0};
+            a.sin_family = AF_INET;
+            a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            a.sin_port = htons((USHORT)gp);
+            if (!connect(ev_p[i].udp, (struct sockaddr*)&a, sizeof a))
+                ev_p[i].up = gp;
+        }
+        send(ev_p[i].udp, (char*)b, (int)n, 0);
+    }
+    else if (ev_cl_game.sin_port)
+        sendto(ev_p[i].udp, (char*)b, (int)n, 0, (struct sockaddr*)&ev_cl_game, sizeof ev_cl_game);
+}
+
 static void ev_receive(void)
 {
     static uint8_t b[EOS_P2P_MAX_PACKET_SIZE + 32];
@@ -1156,13 +1182,7 @@ static void ev_receive(void)
         }
         if (ch != 0 || !n)
             continue;
-        if (ev_p[i].role == 1)
-        {
-            if (ev_p[i].auth)
-                send(ev_p[i].udp, (char*)b, (int)n, 0);
-        }
-        else if (ev_cl_game.sin_port)
-            sendto(ev_p[i].udp, (char*)b, (int)n, 0, (struct sockaddr*)&ev_cl_game, sizeof ev_cl_game);
+        ev_give(i, b, n);
     }
 }
 

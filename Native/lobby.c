@@ -43,7 +43,7 @@ static int g_lb_n;
 static char g_join_code[12];
 static volatile LONG g_join_state;
 static volatile LONG g_join_gen;
-#define TWDMP_VERSION "1.0.1"
+#define TWDMP_VERSION "1.0.2"
 #include "update.c"
 static const char* k_join_text[] = {"Idle", "Trying",  "Invalid", "Banned", "Joined",      "Live",        "NoHost",
                                     "Full", "Version", "Member",  "Story",  "Unreachable", "ServersFull", "Kicked"};

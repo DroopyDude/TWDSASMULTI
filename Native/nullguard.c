@@ -261,7 +261,7 @@ static void ng_begin(uint8_t* o, uint8_t* f)
         return;
     char a[80];
     uint8_t* c = *(uint8_t**)(o + 0x10);
-    for (uint8_t* p = *(uint8_t**)(c + 0x48); p; p = *(uint8_t**)(p + 0x28))
+    for (uint8_t* p = *(uint8_t**)(c + 0x48); !CB_BAD(p); p = *(uint8_t**)(p + 0x28))
     {
         if (!ng_ai(cb_name(p, a)))
             continue;

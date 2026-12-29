@@ -199,7 +199,7 @@ static void wk_back(uint8_t* o)
     {
         uint8_t* c = *(uint8_t**)(o + 0x10);
         for (; c && !b; c = *(uint8_t**)(c + 0x40))
-            for (uint8_t* p = *(uint8_t**)(c + 0x50); p; p = *(uint8_t**)(p + 0x20))
+            for (uint8_t* p = *(uint8_t**)(c + 0x50); !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
             {
                 char n[80];
                 if (!strcmp(cb_name(p + 0x10, n), "bReturnOnDrop"))

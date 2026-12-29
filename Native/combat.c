@@ -41,10 +41,12 @@ static void cb_find_names(void)
     }
 }
 
-static const char* cb_name(uint8_t* obj, char* out)
+#define CB_BAD(p) ((uintptr_t)(p) < 0x10000 || ((uintptr_t)(p) & 7) || (uintptr_t)(p) >> 47)
+
+static __attribute__((noinline)) const char* cb_name(uint8_t* obj, char* out)
 {
     out[0] = 0;
-    if (!cb_names || !obj)
+    if (!cb_names || CB_BAD(obj))
         return out;
     uint32_t ix = *(uint32_t*)(obj + 0x18), bl = ix >> 16;
     if (bl >= 8192 || !cb_names[bl])
@@ -135,14 +137,14 @@ static int qk_good(QkE* e)
 static int cb_is(uint8_t* obj, const char* cls)
 {
     char nm[80];
-    uint8_t* c = obj ? *(uint8_t**)(obj + 0x10) : NULL;
-    if (!c)
+    uint8_t* c = CB_BAD(obj) ? NULL : *(uint8_t**)(obj + 0x10);
+    if (CB_BAD(c))
         return 0;
     int hit;
     QkE* e = qk_at(c, qk_hash(cls, 1), &hit);
     if (hit && qk_good(e))
         return (int)e->v;
-    for (int i = 0; c && i < 40; i++, c = *(uint8_t**)(c + 0x40))
+    for (int i = 0; !CB_BAD(c) && i < 40; i++, c = *(uint8_t**)(c + 0x40))
         if (!_stricmp(cb_name(c, nm), cls))
             return (int)qk_val(e, 1, 0);
     return (int)qk_val(e, 0, 1);
@@ -242,15 +244,15 @@ static void cb_fall(uint8_t* p)
 static int cb_prop(uint8_t* obj, const char* name)
 {
     char nm[80];
-    uint8_t* c = obj ? *(uint8_t**)(obj + 0x10) : NULL;
-    if (!c)
+    uint8_t* c = CB_BAD(obj) ? NULL : *(uint8_t**)(obj + 0x10);
+    if (CB_BAD(c))
         return 0;
     int hit;
     QkE* e = qk_at(c, qk_hash(name, 2), &hit);
     if (hit && qk_good(e))
         return (int)e->v;
-    for (int i = 0; c && i < 40; i++, c = *(uint8_t**)(c + 0x40))
-        for (uint8_t* p = *(uint8_t**)(c + 0x50); p; p = *(uint8_t**)(p + 0x20))
+    for (int i = 0; !CB_BAD(c) && i < 40; i++, c = *(uint8_t**)(c + 0x40))
+        for (uint8_t* p = *(uint8_t**)(c + 0x50); !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
             if (!_stricmp(cb_name(p + 0x10, nm), name))
                 return (int)qk_val(e, *(int32_t*)(p + 0x4C), 0);
     return (int)qk_val(e, 0, 1);
@@ -323,15 +325,32 @@ static int rm_skip(uint8_t* o, uint8_t* f);
 #define h_PE2 h_PE
 static volatile int g_trial;
 static int tm_pe(uint8_t* o, uint8_t* f, uint8_t* parms);
+static int hn_mine(uint8_t* o, uint8_t* f);
+static int sm_live;
+static void sm_see(uint8_t* o, uint8_t* f);
+static uint8_t* g_pe_flee;
+static void pe_stay(uint8_t* m, uint8_t* f, uint8_t* parms);
 
 static void h_PE2(void* obj, void* fn, void* parms)
 {
     uint8_t* f = (uint8_t*)fn;
+    if (sm_live && f && obj && GetCurrentThreadId() == g_main_tid)
+        sm_see((uint8_t*)obj, f);
+    if (g_pe_flee && f == g_pe_flee && obj && parms && !g_client && GetCurrentThreadId() == g_main_tid)
+    {
+        o_PE(obj, fn, parms);
+        pe_stay((uint8_t*)obj, f, (uint8_t*)parms);
+        return;
+    }
+    if (g_client && f && obj && f[0xB4] == 0 && GetCurrentThreadId() == g_main_tid && hn_mine((uint8_t*)obj, f))
+        return;
     if (g_trial && (g_hosting || g_client) && f && obj && parms && GetCurrentThreadId() == g_main_tid &&
         tm_pe((uint8_t*)obj, f, (uint8_t*)parms))
         return;
     if (!g_hosting && !g_client)
     {
+        if (obj && f && GetCurrentThreadId() == g_main_tid)
+            sc_event((uint8_t*)obj);
         o_PE(obj, fn, parms);
         if (g_trial && f && parms && f[0xB4] == 2)
             de_event2(f, parms);
@@ -479,35 +498,9 @@ static void cb_tick(uint8_t* world, int settled)
     }
     if (!settled)
         return;
-
-    static const struct
-    {
-        DWORD at;
-        const wchar_t* cmd;
-    } st[2] = {{0, L""}, {700, L"back"}};
-
-    uint8_t* gs = *(uint8_t**)(world + 0x120);
-    uint8_t** a = gs ? *(uint8_t***)(gs + 0x278) : NULL;
-    int n = gs ? *(int32_t*)(gs + 0x280) : 0;
     for (int i = 0; i < 8; i++)
-    {
-        int s = g_fallen[i].step;
-        if (!s || now - g_fallen[i].t < st[s].at)
-            continue;
-        char nm[40];
-        int ok = 0;
-        for (int k = 0; a && k < n && k < 16; k++)
-            if (a[k] && *(uint8_t**)(a[k] + 0x2C0) == g_fallen[i].pawn && vo_name(a[k], vo_off, nm))
-                ok = 1;
-        g_fallen[i].step = 0;
-        if (!ok)
-            continue;
-        wchar_t w[80];
-        _snwprintf(w, 80, L"%ls|%hs", st[s].cmd, nm);
-        w[79] = 0;
-        bp_set_on(world, L"BP_MPRules_C", L"Shot", w);
-        return;
-    }
+        if (g_fallen[i].step && now - g_fallen[i].t > 700)
+            g_fallen[i].step = 0;
     {
         char nm[28] = "";
         EnterCriticalSection(&g_lb_cs);

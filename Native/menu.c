@@ -64,11 +64,11 @@ static void bp_set(uint8_t* world, const wchar_t* var, const wchar_t* val)
     bp_set_on(world, L"BP_MPProbe_C", var, val);
 }
 
-static int obj_live(uint8_t* o)
+static __attribute__((noinline)) int obj_live(uint8_t* o)
 {
     uint8_t** chunks = *(uint8_t***)(g_base + 0x69D5090);
     int num = *(int32_t*)(g_base + 0x69D50A4);
-    if (!o || !chunks)
+    if ((uintptr_t)o < 0x10000 || ((uintptr_t)o & 7) || (uintptr_t)o >> 47 || !chunks)
         return 0;
     int idx = *(int*)(o + 0xC);
     if (idx < 0 || idx >= num)
@@ -227,9 +227,7 @@ static void dq_add(const char* a);
 static void gr_test(const char* a);
 static void tk_test(const char* a);
 static void pz_tick(void);
-static void wa_watch(void);
 static void wa_by(float m, int hide);
-static int g_wa_watch;
 static void ob_run(void);
 static void nt_tick(void);
 static void sk_tick(void);
@@ -372,7 +370,6 @@ static void menu_all(uint8_t* self)
     mk_tick();
     rcp_tick();
     st_stress(NULL);
-    wa_watch();
     hm_tick();
     vx_tick();
     vf_tick();
