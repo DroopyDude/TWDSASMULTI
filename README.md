@@ -46,7 +46,8 @@
 - Three server slots, each with its own multiplayer save
 - Playing multiplayer never changes your singleplayer saves
 - Start a server again from the beginning, and keep your items if you want to
-- The host can kick and ban players
+- The host can kick, ban and unban players
+- Choose how players connect: Relay or P2P
 
 ### The Story in Co-op
 - Missions, enemies, people and conversations are shared
@@ -60,7 +61,7 @@
 - Pick a name and an avatar
 - See names, health and stamina above other players, even through walls
 - If you don't pick an avatar, you get the Tourist: a man or a woman, depending on the arms you choose
-- Wearable hats
+- Wearable hats that everyone can see
 - If you die on a mission, you drop your backpack. Only you can pick it up again.
 
 ### Trial Mode
@@ -80,6 +81,7 @@
 - Explore the Tower after the ending, using the elevator to visit the ground floor, second floor and penthouse
 - Missing caches in Old Town and Hotel E'Claire
 - Beggars and muggers
+- The Axeman ambush: after you finish a mission, there is a small chance that he comes after you with Tower soldiers. You can't kill him, so escape on the skiff.
 
 Trial Mode, the skiff places and the extras also work in singleplayer.
 
@@ -134,6 +136,13 @@ If you don't trust the TWDSASMULTI_Setup-V1.exe file, you can install the latest
 1. Choose **Multiplayer** on the main menu.
 2. Pick a server slot and start it.
 3. Send the server code to your friends.
+
+### Relay or P2P
+You choose this when you make a server. You can change it in the server settings until the server starts.
+- **Relay** (default): everything goes through Epic's servers, so players can't see each other's IP address.
+- **P2P**: players connect straight to each other. This can feel smoother, but it lets the other players find out your IP address. Only use it with people you trust. If a direct connection isn't possible, it uses Relay instead.
+
+When you join a P2P server, the game asks you first.
 
 ### Joining
 1. Choose **Multiplayer** on the main menu.

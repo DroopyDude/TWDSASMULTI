@@ -15,3 +15,4 @@ Normal bugs and crashes can go in the Discord server like usual.
 ## Stay safe
 - Only download the mod from the [releases page](https://github.com/DroopyDude/TWDSASMULTI/releases).
 - Only share your server code with people you trust. There is no anti-cheat.
+- Servers use Relay by default, which hides players' IP addresses from each other. With P2P, players connect directly, so other players can find out your IP address. Only use P2P with people you trust.
