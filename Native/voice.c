@@ -860,7 +860,8 @@ static void vo_walkie(DWORD now)
         again--;
     uint8_t b[2] = {'W', (uint8_t)on};
     EOS_RTCData_SendDataOptions o = {EOS_RTCDATA_SENDDATA_API_LATEST, ev_me, vo_room, 2, b};
-    p_EOS_RTCData_SendData(vo_data, &o);
+    EOS_EResult r = p_EOS_RTCData_SendData(vo_data, &o);
+    static int bad;
 }
 
 static void vo_room_down(void)
@@ -1062,6 +1063,7 @@ static void vo_step(DWORD now)
 
 static void EOS_CALL vo_on_vol(const EOS_RTCAudio_UpdateParticipantVolumeCallbackInfo* d)
 {
+    static int once;
 }
 
 static void vo_volumes(DWORD now)

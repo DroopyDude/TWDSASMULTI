@@ -99,6 +99,8 @@ static void sl_dump(const char* why)
     uint8_t* pr = sl_prog();
     if (!pr || !obj_alive(pr))
         return;
+    uint8_t* s = ((uint8_t * (*)(uint8_t*))(g_base + 0x202CCB0))(pr);
+    uint8_t* g = *(uint8_t**)(pr + 0x28);
 }
 
 static __attribute__((unused)) void sl_keep(void)
@@ -194,7 +196,7 @@ static void sl_page(void)
     if (tries < 3 && now - st > (DWORD)tries * 700)
     {
         tries++;
-        sl_find(cn, 4, w);
+        int n = sl_find(cn, 4, w);
         if (g_is_flat)
             for (int i = 0; i < 4; i++)
                 for (int j = 0; j < 4; j++)

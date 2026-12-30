@@ -742,7 +742,7 @@ static void mp_upload_personal(const wchar_t* path)
     {
         char line[128];
         int l = snprintf(line, sizeof line, "PUT %s %u\n", g_player_id, (unsigned)pn);
-        sock_all(s, line, l, 1) && sock_all(s, pers, (int)pn, 1);
+        int ok = sock_all(s, line, l, 1) && sock_all(s, pers, (int)pn, 1);
         closesocket(s);
     }
     free(pers);

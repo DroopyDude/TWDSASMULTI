@@ -1,5 +1,6 @@
 // TWDSASMULTI Source Code. If you wish to sample or use this code in general, you must abide by the GPL-3.0 License rules stated on the provided License.txt, which can be found on the TWDSASMULTI Github page.
 
+static void np_open(void);
 static void hn_tick(void);
 static void sk_icons(void);
 static const char* cb_name(uint8_t* obj, char* out);
@@ -55,8 +56,7 @@ static void bp_set_on(uint8_t* world, const wchar_t* cls, const wchar_t* var, co
     static wchar_t c[2400];
     _snwprintf(c, 2400, L"SETNOPEC %ls %ls %ls", cls, var, val);
     c[2399] = 0;
-    if (!bp_quick(world, cls, var, val))
-        run_cmd(world, c);
+    int r = bp_quick(world, cls, var, val) || run_cmd(world, c);
 }
 
 static void bp_set(uint8_t* world, const wchar_t* var, const wchar_t* val)
@@ -518,6 +518,7 @@ static char h_Exec(void* self, void* world, const wchar_t* cmd, void* ar)
         {
             g_mp_open = 1;
             g_mp_open_t = GetTickCount();
+            np_open();
             return 1;
         }
         if (_wcsicmp(a, L"ACK menu_spawned") == 0)
@@ -534,6 +535,8 @@ static char h_Exec(void* self, void* world, const wchar_t* cmd, void* ar)
         if (_wcsnicmp(a, L"SLOT ", 5) == 0)
         {
             int n = _wtoi(a + 5);
+            if (g_code[0] && g_lb_slot >= 1 && n != g_lb_slot)
+                n = g_lb_slot;
             if (n >= 1 && n <= 6)
             {
                 g_slot = n;

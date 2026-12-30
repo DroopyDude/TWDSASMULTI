@@ -58,7 +58,7 @@ static void nl_tick(void)
         if (!o)
             continue;
         nl_keep(c);
-        nl_bit(o, "bNetLoadOnClient", 1);
+        int w = nl_bit(o, "bNetLoadOnClient", 1);
         done[i] = 1;
     }
 }

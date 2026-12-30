@@ -440,6 +440,8 @@ static void tj_pc(const char* fn, uint8_t* t, uint8_t* s, int v)
     o_PE(pc, f, p);
 }
 
+static uint8_t* ab_make(uint8_t* task);
+
 static void tj_apply(const char* path, char* subs)
 {
     uint8_t* c = tj_class(path);
@@ -472,6 +474,8 @@ static void tj_apply(const char* path, char* subs)
         for (int i = 0; i < n; i++)
             if (d[i] && obj_alive(d[i]) && !strcmp(cb_name(*(uint8_t**)(d[i] + 0x10), nm), s))
                 q = d[i];
+        if (!q && !strcmp(s, "BP_Tower_03_Subtask_J_C"))
+            q = ab_make(t);
         if (!q)
             continue;
         uint8_t* qc = *(uint8_t**)(q + 0x10);
@@ -575,8 +579,8 @@ static int tj_do(char* s)
         return 0;
     if (ch == 'V')
     {
-        char* v[12] = {0};
-        int c = tk_split(s, v, 12);
+        char* v[24] = {0};
+        int c = tk_split(s, v, 24);
         gr_do(v, c);
         return 1;
     }
@@ -740,7 +744,7 @@ static void rv_tick(DWORD now)
             uint8_t* t = de_member(l, rv_q[i].back ? "ReturnToHubTarget_ExecuteUbergraph_CH2_Hub_Bus_DES_RefProperty"
                                                    : "ReserveBoatTargetPoint_ExecuteUbergraph_CH2_Hub_Bus_DES_RefProperty");
             float* c = t && obj_alive(t) ? wa_loc(t) : NULL;
-            c ? wa_put(p, c[0], c[1], c[2]) : -1;
+            int r = c ? wa_put(p, c[0], c[1], c[2]) : -1;
         }
 }
 
@@ -919,6 +923,7 @@ static void ps_load(void)
     if (!s || !obj_alive(s) || !f || !*(uint8_t**)(pr + 0x28))
         return;
     ps_got = 1;
+    int was = *(int32_t*)(s + 0x408);
     uint8_t p[64] = {0};
     memcpy(p, &s, 8);
     o_PE(pr, f, p);

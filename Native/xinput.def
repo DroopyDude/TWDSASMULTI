@@ -1,5 +1,3 @@
-; TWDSASMULTI Source Code. If you wish to sample or use this code in general, you must abide by the GPL-3.0 License rules stated on the provided License.txt, which can be found on the TWDSASMULTI Github page.
-
 LIBRARY XINPUT1_3
 EXPORTS
     XInputGetState @2

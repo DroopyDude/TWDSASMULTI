@@ -396,6 +396,13 @@ static HMODULE WINAPI h_LLEA(LPCSTR n, HANDLE f, DWORD fl)
     return o_LLEA(n, f, fl);
 }
 
+static void WINAPI h_pqm(int c);
+static void WINAPI h_exitp(UINT c);
+static BOOL WINAPI h_termp(HANDLE h, UINT c);
+static void(WINAPI* o_pqm)(int);
+static void(WINAPI* o_exitp)(UINT);
+static BOOL(WINAPI* o_termp)(HANDLE, UINT);
+
 static void hook_iat_ord(const char* dll, const char* name, WORD ordn, void* hook, void** orig)
 {
     IMAGE_DOS_HEADER* d = (IMAGE_DOS_HEADER*)g_base;
@@ -433,6 +440,11 @@ static void hook_iat_ord(const char* dll, const char* name, WORD ordn, void* hoo
     }
 }
 
+static void hook_iat_dll(const char* dll, const char* name, void* hook, void** orig)
+{
+    hook_iat_ord(dll, name, 0, hook, orig);
+}
+
 static void hook_iat(const char* name, void* hook, void** orig)
 {
     hook_iat_ord("KERNEL32.dll", name, 0, hook, orig);
@@ -450,24 +462,13 @@ static volatile LONG g_sends, g_recvs;
 
 static void addr_str(const struct sockaddr* a, char* out, int n)
 {
-    if (!a)
+    if (!a || a->sa_family != AF_INET)
     {
         snprintf(out, n, "?");
         return;
     }
-    if (a->sa_family == AF_INET)
-    {
-        const struct sockaddr_in* i = (const struct sockaddr_in*)a;
-        const unsigned char* b = (const unsigned char*)&i->sin_addr;
-        snprintf(out, n, "%u.%u.%u.%u:%u", b[0], b[1], b[2], b[3], ntohs(i->sin_port));
-    }
-    else if (a->sa_family == AF_INET6)
-    {
-        const struct sockaddr_in6* i = (const struct sockaddr_in6*)a;
-        snprintf(out, n, "[v6]:%u", ntohs(i->sin6_port));
-    }
-    else
-        snprintf(out, n, "family%d", a->sa_family);
+    const struct sockaddr_in* i = (const struct sockaddr_in*)a;
+    snprintf(out, n, "%s port %u", i->sin_addr.s_addr == htonl(INADDR_LOOPBACK) ? "this PC" : "outside", ntohs(i->sin_port));
 }
 
 static void callers(char* cs, size_t n)
@@ -576,6 +577,9 @@ static void net_log(void)
     hook_iat_ord("WS2_32.dll", "bind", 2, (void*)h_bind, (void**)&o_bind);
     hook_iat_ord("WS2_32.dll", "sendto", 20, (void*)h_sendto, (void**)&o_sendto);
     hook_iat_ord("WS2_32.dll", "recvfrom", 17, (void*)h_recvfrom, (void**)&o_recvfrom);
+    hook_iat_dll("USER32.dll", "PostQuitMessage", (void*)h_pqm, (void**)&o_pqm);
+    hook_iat("ExitProcess", (void*)h_exitp, (void**)&o_exitp);
+    hook_iat("TerminateProcess", (void*)h_termp, (void**)&o_termp);
 }
 
 static int has_arg(const char* a)
@@ -686,6 +690,7 @@ static int server_travel(const wchar_t* map)
     shown[1299] = 0;
     typedef char (*fnExec)(void*, void*, const wchar_t*, void*);
     fnExec ex = (fnExec)(g_base + 0x43F6A50);
+    uintptr_t slot = (uintptr_t)(*(void***)eng)[0x440 / 8];
     g_st_pending = 1;
     char r = ex(eng + 0x28, g_world, cmd, &g_nullar);
     if (!r)
@@ -853,6 +858,51 @@ static void tr_lost(uint8_t* wc, uint8_t* u)
     }
 }
 
+static int c1_map(const wchar_t* map)
+{
+    wchar_t b[300];
+    if (!map)
+        return 0;
+    wcsncpy(b, map, 299);
+    b[299] = 0;
+    _wcslwr(b);
+    const wchar_t* e = wcsrchr(b, L'/');
+    e = e ? e + 1 : b;
+    if (wcsstr(b, L"/dlc2/") || wcsstr(b, L"/twdmp/") || wcsstr(b, L"frontend") || wcsstr(b, L"startup") || !wcsncmp(e, L"ch2_", 4))
+        return 0;
+    if (wcsstr(b, L"/game/maps/"))
+        return 1;
+    static const wchar_t* const n[7] = {L"map_master_gd", L"map_master_by", L"map_master_hub", L"hub_master",
+                                        L"qst_",          L"map_gd_",       L"map_by_"};
+    for (int i = 0; i < 7; i++)
+        if (!wcsncmp(e, n[i], wcslen(n[i])))
+            return 1;
+    return wcsstr(e, L"wavemode") != NULL;
+}
+
+static int c1_stop(uint8_t* wc, uint8_t* u)
+{
+    if (!g_hosting && !g_client && !g_trial)
+        return 0;
+    const wchar_t* map = fs((const FStr*)(u + 0x28));
+    if (!c1_map(map))
+        return 0;
+    const wchar_t* e = wcsrchr(map, L'/');
+    e = e ? e + 1 : map;
+    int hit = 0;
+    for (int i = 0; wc && !IsBadReadPtr(wc, 0x200) && i < 0x200; i += 8)
+    {
+        FStr* f = (FStr*)(wc + i);
+        if (f->n < 8 || f->n > 1000 || f->m < f->n || f->m > 4000 || !f->d || IsBadReadPtr(f->d, f->n * 2) || f->d[f->n - 1] ||
+            !wcsstr(f->d, e))
+            continue;
+        f->d[0] = 0;
+        f->n = 0;
+        hit = 1;
+    };
+    return 1;
+}
+
 static int br_own(uint8_t* wc, const wchar_t* map)
 {
     if (!map || !wcsstr(map, L"/Maps/") || wcsstr(map, L"FrontEnd") || wcsstr(map, L"Startup") || wcsstr(map, L"Tutorial") || !wc ||
@@ -888,12 +938,15 @@ static uint64_t h_Browse(void* self, void* wc, void* url, void* err)
     sc_reset();
     if (((const FStr*)((uint8_t*)url + 0x10))->n <= 1)
         tr_browse((uint8_t*)url);
+    if (((const FStr*)((uint8_t*)url + 0x10))->n <= 1 && c1_stop((uint8_t*)wc, (uint8_t*)url))
+        return 0;
     const uint8_t* u = (const uint8_t*)url;
     const FStr* host = (const FStr*)(u + 0x10);
     if (((const FStr*)(u + 0x10))->n > 1 && !ev_local())
         *(int32_t*)((uint8_t*)url + 0x20) = eos_udp_port();
     else if (*(int32_t*)(u + 0x20) == 14001 && ((const FStr*)(u + 0x10))->n > 1)
         *(int32_t*)((uint8_t*)url + 0x20) = 7777;
+    int32_t port = *(const int32_t*)(u + 0x20);
     const FStr* map = (const FStr*)(u + 0x28);
     const FStr* ops = *(FStr* const*)(u + 0x48);
     int32_t nops = *(const int32_t*)(u + 0x50);
@@ -1093,6 +1146,7 @@ static void h_NetFail(void* eng, void* world, void* nd, uint32_t type, const FSt
 
 static char h_Listen(uint8_t* world, void* url)
 {
+    void* before = *(void**)(world + 0x38);
     char r = o_Listen(world, url);
     if (r)
     {
@@ -1173,23 +1227,49 @@ static int all_together(float* outmax, int* outn)
 static int tg_all(void);
 static int bd_all(int boat);
 static void tg_say(const char* s);
+static int ab_refuse(void);
+static void ab_left(void);
+
+static int sk_open(void* mm, int32_t node)
+{
+    if (o_CanTravel(mm, node))
+        return 1;
+    if (node != -1 || !*(void**)((uint8_t*)mm + 0xE8) || ((char (*)(void*))(g_base + 0x206C250))(mm))
+        return 0;
+    int at = *(int32_t*)((uint8_t*)mm + 0x78), n = *(int32_t*)((uint8_t*)mm + 0x90);
+    if (at < 0)
+        return 0;
+    for (int i = 0; i < n && i < 32; i++)
+        if (i != at && o_CanTravel(mm, i))
+            return 0;
+    return 1;
+}
 
 static char h_CanTravel(void* mm, int32_t node)
 {
     static int last = -1;
-    int why = 0;
-
-    if (g_client)
-        why = 1;
-    else if (g_hosting && !g_solo && !bd_all(1))
-        why = 2;
+    uintptr_t ra = (uintptr_t)__builtin_return_address(0) - (uintptr_t)g_base;
+    if (ra == 0x206C6A2)
+        return (char)sk_open(mm, node);
+    int why = g_client ? 1 : g_hosting && !g_solo && !bd_all(1) ? 2 : 0;
     if (why != last)
     {
         last = why;
     }
-    if (why)
+    if (why == 2 && ra == 0x2237D5B && sk_open(mm, node))
+    {
+        static DWORD t;
+        DWORD now = GetTickCount();
+        if (now - t > 1500)
+        {
+            t = now;
+            tg_say("All players must be on the skiff to travel.");
+            plog("The skiff is waiting, not all players are on it");
+        }
+    }
+    if (!g_client && !g_trial && ab_refuse())
         return 0;
-    return o_CanTravel(mm, node);
+    return why ? 0 : (char)sk_open(mm, node);
 }
 
 typedef char (*fnGoNode)(void*, int32_t, char);
@@ -1215,12 +1295,19 @@ static char h_GoNode(void* mm, int32_t node, char quiet)
     {
         tg_say(g_client ? "Only the host can choose where to travel." : "All players must be on the skiff to travel.");
         return 0;
+    }
+    if (node >= 0 && !g_go_now && !g_trial && ab_refuse())
+    {
+        tg_say("Escape another way. You've been sabotaged.");
+        return 0;
     };
     g_trip = GetTickCount();
     hi_take();
     char r = o_GoNode(mm, node, quiet);
     if (!r)
         hi_undo();
+    else if (node >= 0)
+        ab_left();
     g_go_now = was;
     if (!r)
         g_trip = 0;
@@ -1283,6 +1370,13 @@ static float* wa_loc(uint8_t* a);
 #include "ch1guard.c"
 #include "poses.c"
 #include "vrfix.c"
+#include "netask.c"
+#include "gunfx.c"
+#include "ambush.c"
+#include "nsync.c"
+#include "smoke.c"
+#include "props.c"
+#include "doors.c"
 #include "quest.c"
 #include "lever.c"
 #include "hands.c"

@@ -195,6 +195,7 @@ static void tr_link(uint8_t* o)
         return;
     }
     int a = cb_prop(d, "SpawnManager"), b = cb_prop(o, "GameDirector");
+    uint8_t* was = a ? *(uint8_t**)(d + a) : NULL;
     if (a)
         *(uint8_t**)(d + a) = o;
     if (b)
@@ -253,6 +254,7 @@ static void tr_state(void)
         if (obj_alive(o) && actor_world(o) == tr_world && !tg_dead(o))
             n++;
     }
+    uint8_t* gm = tr_gm();
     if (k && *(int32_t*)(tr_mgr + k + 8) > 0)
     {
         uint8_t* a = *(uint8_t**)(tr_mgr + k);
@@ -599,6 +601,7 @@ static void tm_pay(const char* who, int n)
         memcpy(p, &c, 8);
         *(int32_t*)(p + 8) = n;
         o_PE(l[i], f, p);
+        uint8_t* o = tm_coin_of(l[i]);
     }
 }
 
@@ -801,6 +804,63 @@ static void tm_mineonly(uint8_t* gm);
 static int tm_fix = -1, tm_low;
 static DWORD tm_fixt;
 
+static uint8_t* tm_up(uint8_t* c)
+{
+    for (int d = 0; c && d < 4; d++)
+    {
+        uint8_t* p = tm_who(c);
+        if (p)
+            return p;
+        if (IsBadReadPtr(c, 0x100) || !obj_live(c) || !cb_is(c, "Actor"))
+            return NULL;
+        uint8_t q[16] = {0};
+        c = de_call(c, "GetAttachParentActor", q) ? *(uint8_t**)q : NULL;
+    }
+    return NULL;
+}
+
+static void tm_trace(uint8_t* f, uint8_t* parms)
+{
+    int dc = ob_parm(f, "DamageCauser"), dt = ob_parm(f, "DamageTypeClass"), ch = ob_parm(f, "Character");
+    if (dc < 0 || dt < 0 || ch < 0)
+        return;
+    uint8_t* c = *(uint8_t**)(parms + dc);
+    uint8_t* y = *(uint8_t**)(parms + dt);
+    uint8_t* v = *(uint8_t**)(parms + ch);
+    char a[80] = "-", b[80] = "-";
+    if (c && (IsBadReadPtr(c, 0x100) || !obj_live(c)))
+        c = NULL;
+    if (y)
+        cb_name(y, b);
+    if (c)
+        cb_name(*(uint8_t**)(c + 0x10), a);
+    uint8_t* in = c ? *(uint8_t**)(c + 0xE8) : NULL;
+    if (c && cb_is(c, "TWDPlayerCharacter") || in && obj_live(in) && cb_is(in, "TWDPlayerCharacter"))
+        return;
+    uint8_t* p = c ? tm_up(c) : NULL;
+    if (!p && v && obj_live(v) &&
+        (strstr(b, "Melee") || strstr(b, "Chainsaw") || strstr(b, "Blunt") || strstr(a, "Chainsaw") || strstr(a, "SapGlove")))
+    {
+        uint8_t* me = gu_pawn();
+        uint8_t* l[8];
+        int n = me ? cb_players(me, l) : 0;
+        float bd = 260;
+        float* z = wa_loc(v);
+        for (int i = 0; z && i < n; i++)
+        {
+            float* q = wa_loc(l[i]);
+            float g = q && !tg_dead(l[i]) ? hn_gap(q, z) : 9999;
+            if (g < bd)
+            {
+                bd = g;
+                p = l[i];
+            }
+        }
+    }
+    if (p)
+        memcpy(parms + dc, &p, 8);
+}
+
 static int tm_pe(uint8_t* o, uint8_t* f, uint8_t* parms)
 {
     static uint8_t *fd, *ff, *cl;
@@ -840,6 +900,8 @@ static int tm_pe(uint8_t* o, uint8_t* f, uint8_t* parms)
         fd = de_method(o, "OnCharacterDeath");
         ff = de_method(o, "OnFiringWeapon");
     }
+    if (f == ff && !g_hosting && !g_client)
+        return 0;
     if (f == ff)
     {
         uint8_t* p = *(uint8_t**)(parms + 8);
@@ -859,6 +921,12 @@ static int tm_pe(uint8_t* o, uint8_t* f, uint8_t* parms)
     }
     if (f != fd)
         return 0;
+    tm_trace(f, parms);
+    if (!g_hosting && !g_client)
+    {
+        o_PE(o, f, parms);
+        return 1;
+    }
     int k = cb_prop(o, "Wave Walkers Killed");
     int a = k ? *(int32_t*)(o + k) : 0, h = tm_stat(o, 4) + tm_stat(o, 5);
     o_PE(o, f, parms);
@@ -1465,6 +1533,8 @@ static void tb_lights(int off)
         sh++;
         uint8_t lp[32] = {0};
         de_call(o, "K2_GetComponentLocation", lp);
+        float* q = (float*)lp;
+        float d = sqrtf((q[0] - z[0]) * (q[0] - z[0]) + (q[1] - z[1]) * (q[1] - z[1]) + (q[2] - z[2]) * (q[2] - z[2]));
         static int rd;
         if (!rd)
             rd = cb_prop(o, "AttenuationRadius");
@@ -1642,7 +1712,7 @@ static void tb_boat(const char* a)
     }
     float l[3] = {0, 110, 105}, v[3];
     hi_turn(s.q, l, 0, v);
-    wa_put(me, s.p[0] + v[0], s.p[1] + v[1], s.p[2] + v[2]);
+    int r = wa_put(me, s.p[0] + v[0], s.p[1] + v[1], s.p[2] + v[2]);
     float w[3] = {0, -40, 70}, u[3];
     hi_turn(s.q, w, 0, u);
     float yaw = atan2f(u[1] - v[1], u[0] - v[0]) * 57.29578f;
@@ -1723,6 +1793,8 @@ static void tb_types(void)
         cb_name(o, n);
         if (strncmp(n, "BP_Melee", 8))
             continue;
+        uint8_t* d = *(uint8_t**)(o + 0x118);
+        int a = d && !IsBadReadPtr(d, 0x100) ? cb_prop(d, "TWDInventoryData") : 0;
     }
     static const char* const w[] = {"Melee/BP_Melee_FireAxe",
                                     "Melee/BP_Melee_ShortAxe",
@@ -1745,6 +1817,7 @@ static void tb_types(void)
         uint8_t* c = de_load(q);
         float t9[9] = {z[0] + 300, z[1] + k * 60, z[2] + 60, 0, 0, 0, 1, 1, 1};
         uint8_t* x = c ? tr_spawn(c, t9, 0) : NULL;
+        int a = x ? cb_prop(x, "TWDInventoryData") : 0;
         if (x)
         {
             uint8_t p[16] = {0};
@@ -1828,7 +1901,7 @@ static void tc_do(const char* a)
         }
         de_call(me, "GetControlRotation", r);
         float y = r[1] * .0174533f, t9[9] = {z[0] + cosf(y) * 90, z[1] + sinf(y) * 90, z[2] + 60, 0, r[1], 0, 1, 1, 1};
-        tr_spawn(c, t9, 0);
+        uint8_t* o = tr_spawn(c, t9, 0);
         return;
     }
     if (a[0] == 'r')
@@ -1840,7 +1913,7 @@ static void tc_do(const char* a)
         {
             char nm[40] = "";
             de_pawn_name(l[i], nm);
-            tv_list(l[i], c, 120);
+            int h = tv_list(l[i], c, 120);
         }
         return;
     }
@@ -2019,7 +2092,7 @@ static void tc_do(const char* a)
             memset(p, 0, 64);
             de_call(r, "SpawnGhostWeapon", p);
             memset(p, 0, 64);
-            de_call(r, "BuildWeapon", p);
+            int b = de_call(r, "BuildWeapon", p);
         }
         return;
     }
@@ -2090,10 +2163,11 @@ static void by_tick(void)
         float* z = wa_loc(l[i]);
         float s[9] = {z ? z[0] : 0, z ? z[1] : 0, z ? z[2] : 0, 0, 0, 0, 1, 1, 1};
         tr_pre = by_pre;
-        tr_spawn(c, s, 0);
+        uint8_t* o = tr_spawn(c, s, 0);
         tr_pre = NULL;
         char m[40] = "";
         de_pawn_name(l[i], m);
+        int ok2 = o ? cb_prop(o, "OwnerChar") : 0;
     }
 }
 
@@ -2210,7 +2284,7 @@ static void tr_back(uint8_t* me)
     float* z = wa_loc(me);
     if (!z || (z[0] - s[0]) * (z[0] - s[0]) + (z[1] - s[1]) * (z[1] - s[1]) < 90000)
         return;
-    wa_put(me, s[0], s[1], s[2]);
+    int r = wa_put(me, s[0], s[1], s[2]);
     uint8_t q[32] = {0};
     ((float*)q)[1] = s[3];
     uint8_t* pc = gu_pc();
@@ -2289,7 +2363,7 @@ static void trial_tick(void)
             return;
         }
         const float* s = tr_m[g_trial].s;
-        wa_put(me, s[0] + (g_client ? 90 + rand() % 60 : 0), s[1] + (g_client ? rand() % 160 - 80 : 0), s[2]);
+        int r = wa_put(me, s[0] + (g_client ? 90 + rand() % 60 : 0), s[1] + (g_client ? rand() % 160 - 80 : 0), s[2]);
         uint8_t q[32] = {0};
         ((float*)q)[1] = s[3];
         uint8_t* pc = gu_pc();
@@ -2416,7 +2490,7 @@ static void tr_rules(int rule)
     }
     uint8_t* gp = (uint8_t*)r[0];
     uint8_t z[16] = {0};
-    de_call(gp, "ClearProgressionData", z);
+    int c = de_call(gp, "ClearProgressionData", z);
     uint8_t p[16] = {0};
     *(int32_t*)p = rule;
     {
@@ -2636,6 +2710,7 @@ static void tb_table(uint8_t* o)
             continue;
         }
         ok++;
+        char* q = strrchr(a, '.');
     };
 }
 
@@ -3135,7 +3210,7 @@ static void tb_cards(void)
     }
 }
 
-static void tb_gaps(const float* z, float nx, float ny, float* g)
+static void tb_gaps(const float* z, float nx, float ny, float* g, float from)
 {
     static const float ox[5] = {0, -8, 8, -8, 8}, oz[5] = {0, 11, 11, -11, -11};
     char b[80];
@@ -3143,11 +3218,11 @@ static void tb_gaps(const float* z, float nx, float ny, float* g)
     for (int k = 0; k < 5; k++)
     {
         g[k] = 99;
-        float back = -6;
+        float back = from;
         for (int u = 0; u < 8; u++)
         {
             float e1[3] = {z[0] - ny * ox[k] - nx * back, z[1] + nx * ox[k] - ny * back, z[2] + oz[k]},
-                  e2[3] = {e1[0] - nx * 60, e1[1] - ny * 60, e1[2]};
+                  e2[3] = {e1[0] - nx * 80, e1[1] - ny * 80, e1[2]};
             uint8_t* c = NULL;
             if (!tb_ray(tr_world, e1, e2, h, n, &c))
                 break;
@@ -3201,7 +3276,7 @@ static void tb_pin(void)
         if (!o || !obj_live(o) || !cb_is(o, "BP_Recipe_C") || actor_world(o) != tr_world)
             continue;
         float* z = wa_loc(o);
-        if (!z || z[2] < -900)
+        if (!z || z[2] < -900 || cb_held_by(o))
             continue;
         int e = 0;
         while (e < ln && l[e].o != o)
@@ -3238,11 +3313,14 @@ static void tb_pin(void)
             v[2] += mv[g_trial][1];
         }
         did++;
-        tb_gaps(v, nx, ny, g);
         float m = 99;
-        for (int k = 0; k < 5; k++)
-            if (g[k] < m)
-                m = g[k];
+        for (float from = -6; from > -31 && m > 40; from -= 12)
+        {
+            tb_gaps(v, nx, ny, g, from);
+            for (int k = 0; k < 5; k++)
+                if (g[k] < m)
+                    m = g[k];
+        }
         if (m > 40)
         {
             l[e].tries++;

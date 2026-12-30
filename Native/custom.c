@@ -84,7 +84,7 @@ static void cu_tick(void)
         }
         uint8_t p[16] = {0};
         p[0] = (uint8_t)g;
-        de_call(l[i], "SetGender", p);
+        int r = de_call(l[i], "SetGender", p);
         seen[at] = l[i];
         was[at] = g;
     }

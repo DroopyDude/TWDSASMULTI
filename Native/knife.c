@@ -733,7 +733,7 @@ static void ck_popup(void)
     }
     uint8_t q[16] = {0};
     memcpy(q, &ck_cls, 8);
-    de_call(h, "EventOnRecipeUnlocked", q);
+    int r = de_call(h, "EventOnRecipeUnlocked", q);
 }
 
 static int ck_unlock(void)
@@ -814,7 +814,7 @@ cut:
 static void ck_clue(void)
 {
     static uint8_t text[64];
-    static int ready;
+    static int ready, said;
     static DWORD t;
     DWORD now = GetTickCount();
     if (!ck_ok || now - t < 500)
@@ -848,6 +848,7 @@ static void ck_clue(void)
 
 static uint8_t* ck_paper;
 static int lm_flag(uint8_t* o, const char* n, int v);
+
 static void ck_journal(void)
 {
     uint8_t* c = de_load_asset(CK_LETTER);
@@ -1128,6 +1129,7 @@ static void sn_tick(void)
                     done++;
                 }
                 side[i] = (uint8_t)want;
+                static int said;
             }
         }
         memcpy(at[i], a, sizeof a);
@@ -1162,7 +1164,7 @@ static void mk_tick(void)
             {
                 out = ck_paper;
                 uint8_t q[16] = {0};
-                de_call(ck_paper, "SetCanBePutInInventorySlot", q);
+                int c = de_call(ck_paper, "SetCanBePutInInventorySlot", q);
                 uint8_t* lk = de_member(ck_paper, "TWDLookAt");
                 int d = 0;
                 if (lk && obj_alive(lk))
@@ -1188,7 +1190,7 @@ static void mk_tick(void)
                     uint8_t z[16] = {1};
                     de_call(ck_paper, "SetActorHiddenInGame", z);
                     memset(z, 0, 16);
-                    de_call(ni, "StopInteraction", z);
+                    int st = de_call(ni, "StopInteraction", z);
                     seen = 1;
                     off = n0 - 300;
                     r = 0;

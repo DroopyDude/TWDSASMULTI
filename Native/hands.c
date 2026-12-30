@@ -358,7 +358,7 @@ static void hn_loose(uint8_t* me, DWORD now)
     } c[8];
 
     static uint8_t* last[2];
-    if (!g_client)
+    if ((!g_client && !g_hosting) || g_solo)
         return;
     for (int d = 0; d < 2; d++)
     {
@@ -393,7 +393,7 @@ static void hn_loose(uint8_t* me, DWORD now)
         if (!ro)
             ro = cb_prop(o, "Role");
         int own = ro && o[ro] == 3;
-        if (now - c[i].t < (own ? 60u : 1500u))
+        if (now - c[i].t < (g_client && own ? 60u : g_client ? 1500u : 700u))
             continue;
         uint8_t* r = hn_root(o);
         uint8_t* p = r ? de_member(r, "AttachParent") : NULL;
@@ -515,6 +515,7 @@ static int hn_mine(uint8_t* o, uint8_t* f)
 
 static void hn_tick(void)
 {
+    vx_spy();
     uint8_t* me = gu_pawn();
     if (!me || !cb_names || !ob_in())
         return;

@@ -60,6 +60,7 @@ static LONG ev_host_cur;
 static int ev_host_busy, ev_host_open, ev_host_n;
 static DWORD ev_host_retry, ev_host_upd;
 static char ev_host_code[12], ev_host_key[65], ev_lobby_id[72];
+static volatile LONG ev_host_p2p, ev_cl_p2p, ev_cl_yes, ev_cl_set;
 
 static volatile LONG ev_find_gen, ev_find_res;
 static LONG ev_find_cur;
@@ -646,6 +647,8 @@ static void EOS_CALL ev_on_closed(const EOS_P2P_OnRemoteConnectionClosedInfo* d)
     int i = ev_peer_find(d->RemoteUserId);
     if (i < 0)
         return;
+    if (ev_p[i].live && d->Reason == EOS_CCR_ClosedByPeer)
+        ev_p[i].t = GetTickCount() - (ev_p[i].role == 1 ? 11000 : 16000);
     if (ev_p[i].role == 1)
         ev_peer_cut(i);
     else
@@ -662,6 +665,16 @@ static void ev_socket_name(const char* key)
 }
 
 #include "voice.c"
+
+static int ev_relay(int direct)
+{
+    EOS_P2P_SetRelayControlOptions rc = {EOS_P2P_SETRELAYCONTROL_API_LATEST, direct ? EOS_RC_AllowRelays : EOS_RC_ForceRelays};
+    EOS_EResult r = p_EOS_P2P_SetRelayControl(ev_p2p, &rc);
+    EOS_P2P_GetRelayControlOptions gc = {EOS_P2P_GETRELAYCONTROL_API_LATEST};
+    EOS_ERelayControl now = EOS_RC_AllowRelays;
+    int ok = r == EOS_Success && p_EOS_P2P_GetRelayControl(ev_p2p, &gc, &now) == EOS_Success && now == rc.RelayControl;
+    return ok;
+}
 
 static void ev_attr(EOS_HLobbyModification m, const char* k, const char* s, int64_t v)
 {
@@ -682,8 +695,11 @@ static void ev_attr(EOS_HLobbyModification m, const char* k, const char* s, int6
     o.ApiVersion = EOS_LOBBYMODIFICATION_ADDATTRIBUTE_API_LATEST;
     o.Attribute = &a;
     o.Visibility = EOS_LAT_PUBLIC;
-    p_EOS_LobbyModification_AddAttribute(m, &o);
+    EOS_EResult r = p_EOS_LobbyModification_AddAttribute(m, &o);
 }
+
+static volatile LONG ev_quit;
+static int ev_gone;
 
 static void ev_destroy(const char* id)
 {
@@ -697,6 +713,7 @@ static void ev_destroy(const char* id)
 
 void EOS_CALL ev_on_destroy(const EOS_Lobby_DestroyLobbyCallbackInfo* d)
 {
+    ev_gone = 1;
 }
 
 static void EOS_CALL ev_on_update(const EOS_Lobby_UpdateLobbyCallbackInfo* d)
@@ -745,6 +762,7 @@ static void ev_publish(int first)
     {
         ev_attr(m, "KEY", ev_host_key, 0);
         ev_attr(m, "HOST", me, 0);
+        ev_attr(m, "NET", ev_host_p2p ? "P2P" : "RELAY", 0);
     }
     ev_attr(m, "N", NULL, ev_host_n);
     EOS_Lobby_UpdateLobbyOptions o = {0};
@@ -787,6 +805,7 @@ static void ev_host_stop(void)
     ev_host_open = 0;
     if (vo_rtc)
         vo_leave();
+    ev_relay(0);
 }
 
 static void ev_host_step(DWORD now)
@@ -819,6 +838,11 @@ static void ev_host_step(DWORD now)
     if (ev_host_retry && now - ev_host_retry < 10000)
         return;
     ev_socket_name(ev_host_key);
+    if (!ev_relay(ev_host_p2p) && !ev_host_p2p)
+    {
+        ev_host_retry = now;
+        return;
+    }
     EOS_Lobby_CreateLobbyOptions o = {0};
     o.ApiVersion = EOS_LOBBY_CREATELOBBY_API_LATEST;
     o.LocalUserId = ev_me;
@@ -971,6 +995,20 @@ static void EOS_CALL ev_on_find(const EOS_LobbySearch_FindCallbackInfo* d)
                             own = p_EOS_ProductUserId_FromString(a->Data->Value.AsUtf8);
                         p_EOS_Lobby_Attribute_Release(a);
                     }
+                }
+                {
+                    EOS_Lobby_Attribute* a = ev_get(det, "NET");
+                    int p2p = a && a->Data && a->Data->ValueType == EOS_AT_STRING && !strcmp(a->Data->Value.AsUtf8, "P2P");
+                    if (a)
+                        p_EOS_Lobby_Attribute_Release(a);
+                    InterlockedExchange(&ev_cl_p2p, p2p);
+                    if (p2p && !ev_cl_set)
+                    {
+                        res = 5;
+                        own = NULL;
+                    }
+                    else if (!ev_relay(p2p && ev_cl_yes) && !(p2p && ev_cl_yes))
+                        own = NULL;
                 }
                 if (own && own != ev_me)
                 {
@@ -1255,6 +1293,7 @@ static void ev_local_io(void)
                 ev_cl_game = a;
             if (r > EOS_P2P_MAX_PACKET_SIZE)
             {
+                static int once;
                 continue;
             }
             ev_send(i, 0, b, r);
@@ -1428,7 +1467,6 @@ static void ev_kick_step(void)
 }
 
 static void lobby_lost(const char* pu);
-
 static void ev_alive(DWORD now)
 {
     static DWORD t;
@@ -1457,7 +1495,7 @@ static void ev_alive(DWORD now)
         }
         else if (ev_p[i].role == 2 && g_client && now - ev_p[i].t > 20000)
         {
-            plog("No answer from the host for 20 seconds");
+            plog("The connection to the host is gone");
             ev_client_close();
             InterlockedExchange(&g_route_lost, 1);
             return;
@@ -1492,11 +1530,34 @@ static DWORD WINAPI ev_thread(void* u)
         InterlockedExchange(&ev_cnt_busy, 0);
         return 0;
     }
+    timeBeginPeriod(1);
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     ev_begin();
     for (;;)
     {
         DWORD now = GetTickCount();
         p_EOS_Platform_Tick(ev_plat);
+        if (ev_quit)
+        {
+            if (ev_quit == 1)
+            {
+                ev_gone = 0;
+                int host = ev_lobby_id[0] != 0;
+                InterlockedExchange(&ev_host_want, 0);
+                if (host)
+                    ev_host_stop();
+                ev_client_close();
+                for (int k = 0; k < 60 && (k < 15 || (host && !ev_gone)); k++)
+                {
+                    Sleep(15);
+                    p_EOS_Platform_Tick(ev_plat);
+                }
+                plog(host ? "The game is closing, the server is closed" : "The game is closing");
+                InterlockedExchange(&ev_quit, 2);
+            }
+            Sleep(20);
+            continue;
+        }
         if (ev_state == EV_START && now - ev_start_t > 25000)
             ev_down("login", EOS_TimedOut);
         if (ev_state == EV_DOWN)
@@ -1590,9 +1651,37 @@ static void eos_host_open(const char* code)
     EnterCriticalSection(&ev_cs);
     snprintf(ev_host_code, sizeof ev_host_code, "%s", code);
     LeaveCriticalSection(&ev_cs);
+    InterlockedExchange(&ev_host_p2p, g_slot >= 1 && g_slot <= 6 && g_ss[g_slot].net);
     InterlockedIncrement(&ev_host_gen);
     InterlockedExchange(&ev_host_want, 1);
     eos_wake();
+}
+
+static void ev_bye(void)
+{
+    if (ev_state != EV_ONLINE || !(ev_host_open || ev_cl_on) || InterlockedCompareExchange(&ev_quit, 1, 0))
+        return;
+    for (int i = 0; i < 150 && ev_quit != 2; i++)
+        Sleep(10);
+}
+
+static void WINAPI h_pqm(int c)
+{
+    ev_bye();
+    o_pqm(c);
+}
+
+static void WINAPI h_exitp(UINT c)
+{
+    ev_bye();
+    o_exitp(c);
+}
+
+static BOOL WINAPI h_termp(HANDLE h, UINT c)
+{
+    if (GetProcessId(h) == GetCurrentProcessId())
+        ev_bye();
+    return o_termp(h, c);
 }
 
 static void eos_host_close(void)
@@ -1620,6 +1709,18 @@ static int eos_join_prepare(const char* code, LONG gen)
         LONG r = ev_find_res;
         if (r == 1)
             return 0;
+        if (r == 5)
+        {
+            InterlockedExchange(&g_np_ask, 1);
+            for (int k = 0; gen == g_join_gen && g_np_ask != 3 && !(g_np_ask == 1 && k > 80) && k < 6000; k++)
+                Sleep(100);
+            if (gen != g_join_gen)
+                return 2;
+            InterlockedExchange(&g_np_ask, 0);
+            InterlockedExchange(&ev_cl_set, 1);
+            plog("Joining a P2P server %s", ev_cl_yes ? "directly" : "through the relay");
+            return eos_join_prepare(code, gen);
+        }
         if (r == 2)
             return 6;
         if (r == 3)

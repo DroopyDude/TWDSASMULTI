@@ -661,7 +661,7 @@ static void sm_grip(SmP* p)
 {
     static int re[2];
     uint8_t* o = p->o;
-    memcpy(p->aim, p->raw, sizeof p->aim);
+    memcpy(p->aim, p->cur, sizeof p->aim);
     if (!re[1])
     {
         re[0] = cb_prop(o, "ItemLRel");
@@ -712,7 +712,7 @@ static void sm_grip(SmP* p)
         }
         if (!p->kn)
             continue;
-        memcpy(&h, &p->raw[i + 1], 48);
+        memcpy(&h, &p->cur[i + 1], 48);
         sm_join(&rel, &h, &w);
         for (int j = 0; j < 3; j++)
             w.s[j] = d.s[j] = 1;
@@ -759,7 +759,7 @@ static void sm_real(SmP* p)
             continue;
         HiTf r, h, w;
         memcpy(&r, o + re[i], 48);
-        memcpy(&h, &p->raw[i + 1], 48);
+        memcpy(&h, &p->cur[i + 1], 48);
         sm_join(&r, &h, &w);
         _Alignas(16) uint8_t q[512] = {0};
         memcpy(q + ob_at(f, "NewTransform"), &w, 48);

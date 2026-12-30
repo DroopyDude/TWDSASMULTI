@@ -331,6 +331,26 @@ static void vf_leavers(void)
 }
 
 static float* wa_loc(uint8_t* o);
+static void cl_gone(uint8_t* a);
+static int cl_is(uint8_t* o);
+
+static int fl_spare(uint8_t* me, uint8_t* o)
+{
+    if (*(int32_t*)(o + 0x1C) < 1000000)
+        return 0;
+    uint8_t* l[8];
+    int k = cb_players(me, l), all = k > 0;
+    for (int i = 0; i < k; i++)
+    {
+        uint8_t *a = de_member(l[i], "Flashlight"), *s = de_member(l[i], "FlashlightInventorySlot"),
+                *b = s && obj_alive(s) ? de_member(s, "CurrentInventory") : NULL;
+        if (a == o || b == o)
+            return 0;
+        if (!a && !b)
+            all = 0;
+    }
+    return all;
+}
 
 static void fl_tick(void)
 {
@@ -357,7 +377,7 @@ static void fl_tick(void)
     for (int i = 0; i < g_skn[SK_LIGHT]; i++)
     {
         uint8_t* o = g_sk[SK_LIGHT][i];
-        if (!obj_alive(o) || actor_world(o) != w)
+        if (!obj_alive(o) || actor_world(o) != w || cl_is(o))
             continue;
         int k = -1;
         for (int j = 0; j < 24; j++)
@@ -392,8 +412,14 @@ static void fl_tick(void)
             ghost = !close;
         }
         g[k].n = ghost ? g[k].n + 1 : 0;
+        if (g_hosting && g[k].n >= 12 && fl_spare(me, o))
+        {
+            cl_gone(o);
+            memset(&g[k], 0, sizeof g[k]);
+            continue;
+        }
         int want = g[k].n >= 2;
-        if (want == g[k].off)
+        if (want == g[k].off && !(want && wa_bit(o, "bHidden") != 1))
             continue;
         g[k].off = want;
         uint8_t q[16] = {0};
@@ -402,11 +428,74 @@ static void fl_tick(void)
     }
 }
 
+static uint8_t* vf_up(uint8_t* o, const char* fn)
+{
+    uint8_t* f = de_method(o, fn);
+    if (!f)
+        return NULL;
+    uint8_t p[64] = {0};
+    o_PE(o, f, p);
+    uint8_t* r = *(uint8_t**)(p + *(uint16_t*)(f + 0xB8));
+    return r && obj_alive(r) ? r : NULL;
+}
+
+static void vf_slots(void)
+{
+    static DWORD t;
+    DWORD now = GetTickCount();
+    if (now - t < 900)
+        return;
+    t = now;
+    uint8_t *me = gu_pawn(), *pc = gu_pc();
+    if (!me || !pc || (!g_hosting && !g_client))
+        return;
+    uint8_t *cam = vf_up(pc, "GetHMDCamera"), *w = actor_world(me), *o;
+    int i = 0;
+    while ((o = gx_next(&i, CX("BP_HeadInventorySlot_C|BP_InventoryBodySlot_C|BP_NotebookSlot_C", 1))))
+    {
+        if (!obj_alive(o) || actor_world(o) != w)
+            continue;
+        uint8_t* m = de_member(o, "SlotMesh");
+        if (!m || !obj_alive(m) || wa_bit(m, "bOnlyOwnerSee") == 1)
+            continue;
+        int whose = 0;
+        uint8_t *c = *(uint8_t**)(o + 0x138), *top = o;
+        for (int k = 0; k < 12 && c && obj_alive(c); k++)
+        {
+            uint8_t* q = *(uint8_t**)(c + 0x20);
+            if (q && obj_alive(q))
+                top = q;
+            c = de_member(c, "AttachParent");
+        }
+        uint8_t *ow = vf_up(top, "GetOwner"), *in = vf_up(top, "GetInstigator");
+        if (top == me || top == cam || top == pc || ow == me || ow == pc || ow == cam || in == me)
+            whose = 1;
+        else
+        {
+            float *x = wa_loc(me), *y = wa_loc(o);
+            if (cb_is(top, "TWDPlayerCharacter") || cb_is(top, "BP_BaseVR3HMDCameraActor_C") ||
+                (x && y && (x[0] - y[0]) * (x[0] - y[0]) + (x[1] - y[1]) * (x[1] - y[1]) > 1600 && top == o))
+                whose = 2;
+        }
+        static int st;
+        if (st++ < 30)
+        {
+        }
+        if (whose != 2)
+            continue;
+        uint8_t q[16] = {1};
+        de_call(m, "SetHiddenInGame", q);
+        de_call(m, "SetOnlyOwnerSee", q);
+    }
+}
+
 static void vf_tick(void)
 {
     if (cb_names && (g_client || g_hosting))
         vf_bodies();
     fl_tick();
+    if (cb_names)
+        vf_slots();
     static DWORD t;
     DWORD now = GetTickCount();
     if (now - t < 400)

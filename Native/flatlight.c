@@ -28,6 +28,7 @@ static void fl_lock(void)
     if (IsBadReadPtr(vt, sizeof g_fvt))
         return;
     done = 1;
+    int now = ((int (*)(void*))vt[0x90 / 8])(v);
     memcpy(g_fvt, vt, sizeof g_fvt);
     o_CvSet = (fnCvSet)vt[0x80 / 8];
     g_fvt[0x80 / 8] = (void*)h_CvSet;
@@ -96,7 +97,7 @@ static void fg_tick(void* world)
     on = 1;
     _snwprintf(w, 60, L"r.TonemapperGamma %.2f", g);
     w[59] = 0;
-    run_cmd(world, w);
+    int k = run_cmd(world, w);
     wcscpy(w, L"r.EyeAdaptationQuality 0");
     run_cmd(world, w);
 }

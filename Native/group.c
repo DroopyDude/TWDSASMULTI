@@ -200,7 +200,7 @@ static void gr_trap(void)
     {
         if (!wa_loc(l[i]) || tg_dead(l[i]))
             continue;
-        wa_put(l[i], -9920 + s[i % 6][0], 1130 + s[i % 6][1], -2345);
+        int r = wa_put(l[i], -9920 + s[i % 6][0], 1130 + s[i % 6][1], -2345);
     }
 }
 
@@ -922,6 +922,7 @@ static void gr_test(const char* a)
                 continue;
             if (!ro)
                 ro = cb_prop(o, "Role");
+            float* z = wa_loc(o);
             cnt++;
             {
                 char lv[256] = "";
@@ -1066,6 +1067,7 @@ static void gr_test(const char* a)
         uint8_t lp[32] = {0};
         de_call(best, "K2_GetActorLocation", lp);
         float* c = (float*)lp;
+        uint8_t* h0 = cb_held_by(best);
         uint8_t cs[80];
         int r9 = 0;
         for (int t = 0; t < 8 && !r9; t++)
@@ -1151,7 +1153,7 @@ static void gr_test(const char* a)
             if (!o || !obj_live(o) || !cb_is(o, "SDIHeldActor") || !gr_name(o, n, 256) || strcmp(n, a + 2))
                 continue;
             uint8_t z[16] = {0};
-            de_call(o, "Drop", z);
+            int r = de_call(o, "Drop", z);
             return;
         }
         return;
@@ -1219,7 +1221,7 @@ static void gr_test(const char* a)
                 continue;
             uint8_t p[16] = {0};
             *(int32_t*)p = d;
-            de_call(o, "ApplyCountDelta", p);
+            int r = de_call(o, "ApplyCountDelta", p);
             uint8_t g[16] = {0};
             de_call(o, "GetCount", g);
         }
@@ -1244,8 +1246,9 @@ static void gr_test(const char* a)
             if (!ro)
                 ro = cb_prop(o, "Role");
             uint8_t r[32] = {0};
-            de_call(o, "GetCount", r);
+            int g = de_call(o, "GetCount", r);
             uint8_t* own = de_member(o, "Owner");
+            uint8_t* ins = de_member(o, "Instigator");
             cb_name(*(uint8_t**)(o + 0x10), c);
             if (own)
                 cb_name(*(uint8_t**)(own + 0x10), d);
@@ -1321,7 +1324,7 @@ static void gr_test(const char* a)
         if (!done)
         {
             done = 1;
-            wa_put(p, c[0], c[1], c[2]);
+            int r = wa_put(p, c[0], c[1], c[2]);
         }
     }
 }
@@ -1650,7 +1653,7 @@ static void gk_tick(void)
                 }
             }
         }
-        wa_put(p, c[0] + (gk.step ? 60 : 0), c[1], c[2] + 20);
+        int r = wa_put(p, c[0] + (gk.step ? 60 : 0), c[1], c[2] + 20);
     }
     if (gk.step++)
     {

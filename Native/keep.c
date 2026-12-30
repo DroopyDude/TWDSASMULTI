@@ -48,7 +48,7 @@ static void kp_begin(int slot)
     clear_bins(kd);
     if (!g_keep_ask)
         return;
-    CopyFileW(s, k, FALSE);
+    BOOL ok = CopyFileW(s, k, FALSE);
     copy_bins(pl, kd, 1);
     g_keep_ask = 0;
 }

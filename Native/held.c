@@ -745,6 +745,7 @@ static void hi_take(void)
         {
             float* w = hi_wear(o, 0);
             e->dur = w ? *w : -1;
+            float* r2 = hi_wear(o, 1);
         }
         e->ammo = -1;
         if (cb_is(o, "SDIWeaponFirearm"))
@@ -829,6 +830,7 @@ static void hi_give(const char* who)
             *(int32_t*)(q + 4) = e->cham > 0 ? e->cham : 0;
             de_call(o, "ServerSetAmmoCount", q);
         }
+        float* w2 = hi_wear(o, 0);
         if (p == me)
             hi_mine(e->hand, e->cls, t);
         else

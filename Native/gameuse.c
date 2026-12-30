@@ -89,7 +89,7 @@ static void gu_beeps(void)
         return;
     uint8_t p[256] = {0};
     *(uint8_t**)p = e;
-    de_call(pc, "PostUIAkEvent", p);
+    int r = de_call(pc, "PostUIAkEvent", p);
 }
 
 static int g_gu_load;
@@ -426,12 +426,12 @@ static int wk_put(uint8_t* o, uint8_t* pawn)
 {
     uint8_t p[256] = {0};
     *(uint8_t**)p = pawn;
-    de_call(o, "GiveTo", p);
+    int a = de_call(o, "GiveTo", p);
     uint8_t* bag = de_member(pawn, "Backpack");
     uint8_t q[256] = {0};
     *(uint8_t**)q = o;
     q[9] = 1;
-    bag&& obj_alive(bag) ? de_call(bag, "AutoPlaceInventory", q) : 0;
+    int b = bag && obj_alive(bag) ? de_call(bag, "AutoPlaceInventory", q) : 0;
     return q[10];
 }
 
@@ -794,5 +794,6 @@ static void nz_tick(void)
         *(uint8_t**)(p + 0x18) = l[i];
         *(float*)(p + 0x20) = r;
         o_PE(k, f, p);
+        static int said;
     }
 }

@@ -162,6 +162,7 @@ static void de_menu_open(uint8_t* any)
     ((void (*)(int32_t*, void*))(g_base + 0x20B3530))(wk, actor_world(pc));
     *p = was;
     ui = *(uint8_t**)(pc + 0x2F08);
+    uint8_t* view = *(uint8_t**)(pc + 0x2F10);
 }
 
 static void h_PauseMenu(uint8_t* pc)
@@ -258,8 +259,8 @@ static void de_menu_close(uint8_t* menu)
 {
     uint8_t no[8] = {0};
     uint8_t* box = de_member(menu, "NonVRContainer");
-    g_local_pause&& g_menu_owner&& obj_alive(g_menu_owner) ? de_call(g_menu_owner, "HandlePause", no) : 0;
-    box ? de_call(box, "SetNonVRContainerEnabled", no) : 0;
+    int a = g_local_pause && g_menu_owner && obj_alive(g_menu_owner) ? de_call(g_menu_owner, "HandlePause", no) : 0;
+    int b = box ? de_call(box, "SetNonVRContainerEnabled", no) : 0;
 }
 
 static fnExec o_ReviveYes, o_RestartYes;
@@ -477,7 +478,8 @@ static void de_menu(uint8_t* menu)
     }
 }
 
-static fnExec o_CanRevive, o_MenuBuilt;
+static fnExec o_CanRevive, o_MenuBuilt, o_Emit;
+static void h_Emit(void* ctx, void* stack, void* res);
 
 static void h_CanRevive(void* ctx, void* stack, void* res)
 {
@@ -506,11 +508,12 @@ static struct
     {"RestartConfirm", "WBP_DeathMenu_C", h_RestartYes, &o_RestartYes, NULL},
     {"CanRevive", "WBP_DeathMenu_C", h_CanRevive, &o_CanRevive, NULL},
     {"Construct", "WBP_DeathMenu_C", h_MenuBuilt, &o_MenuBuilt, NULL},
+    {"SpawnEmitterAtLocation", "GameplayStatics", h_Emit, &o_Emit, NULL},
 };
 
 static void de_link_all(void)
 {
-    for (int i = 0; i < 5; i++)
+    for (int i = 0; i < 6; i++)
     {
         uint8_t* f = g_dl[i].f;
         if (f && obj_alive(f) && *(fnExec*)(f + 0xD8) == g_dl[i].h)
@@ -663,6 +666,8 @@ static void hook_death(void)
     hook_fn("PauseMenu", 0x20B3100, b, sizeof b, (void*)h_PauseMenu, (void**)&o_PauseMenu);
 }
 
+static void ht_bag(uint8_t* pawn);
+
 static int de_refuse(uint8_t* obj, uint8_t* f, void* parms)
 {
     static uint32_t want;
@@ -685,7 +690,11 @@ static int de_refuse(uint8_t* obj, uint8_t* f, void* parms)
     if (!g_hosting)
         return 0;
     if (de_bag_ok(obj, *(uint8_t**)parms))
+    {
+        if (cb_is(obj, "TWDPlayerLootDrop"))
+            ht_bag(*(uint8_t**)parms);
         return 0;
+    }
     ((uint8_t*)parms)[*(uint16_t*)(f + 0xB8)] = 0;
     return 1;
 }
@@ -742,11 +751,11 @@ static void de_mission(const char* map)
         uint64_t pad[2];
     } p = {{w, (int32_t)wcslen(w) + 1, (int32_t)wcslen(w) + 1}, 0, {0}};
 
-    de_call(lib, "Conv_StringToName", &p);
+    int a = de_call(lib, "Conv_StringToName", &p);
     uint64_t arg[4] = {p.name, 0, 0, 0};
     uint8_t* f = de_method(gi, "BeginMapTransition");
     int np = f ? f[0xB4] : -1, sz = f ? *(uint16_t*)(f + 0xB6) : -1;
-    f ? de_call(gi, "BeginMapTransition", arg) : 0;
+    int b = f ? de_call(gi, "BeginMapTransition", arg) : 0;
 }
 
 static void de_travel_pause(float s)
@@ -822,6 +831,22 @@ static void de_menu_backup(void)
     {
         since = 0;
         return;
+    }
+    {
+        static int was;
+        static DWORD up;
+        if (was && !g_dead_me)
+            up = now;
+        was = g_dead_me;
+        if (up && now - up > 600)
+        {
+            up = 0;
+            if (de_session() && !g_dead_me && g_menu_open && g_local_pause && g_menu_owner && obj_alive(g_menu_owner))
+            {
+                uint8_t no[16] = {0};
+                de_call(g_menu_owner, "HandlePause", no);
+            }
+        }
     }
     if (!g_dead_me || !de_session() || g_local_pause || g_revive_busy)
     {

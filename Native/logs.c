@@ -60,6 +60,17 @@ static void pl_open(void)
     _snwprintf(pl_path, MAX_PATH - 1, L"%ls\\TWDSASMULTI", p);
     CreateDirectoryW(pl_path, NULL);
     wcsncat(pl_path, L"\\TWDSASMULTI.log", MAX_PATH - 1 - wcslen(pl_path));
+    {
+        wchar_t o[MAX_PATH];
+        HANDLE k = CreateFileW(pl_path, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (k != INVALID_HANDLE_VALUE)
+        {
+            CloseHandle(k);
+            _snwprintf(o, MAX_PATH - 1, L"%.*ls_LastGame.log", (int)wcslen(pl_path) - 4, pl_path);
+            o[MAX_PATH - 1] = 0;
+            MoveFileExW(pl_path, o, MOVEFILE_REPLACE_EXISTING);
+        }
+    }
     HANDLE h = CreateFileW(pl_path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE && GetLastError() != ERROR_SHARING_VIOLATION && GetEnvironmentVariableW(L"LOCALAPPDATA", p, MAX_PATH))
     {

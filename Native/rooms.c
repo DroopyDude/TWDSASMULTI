@@ -247,7 +247,7 @@ static void mi_tick(DWORD now)
         uint8_t* p = mi[j].by ? mi[j].by : ow;
         if (p && obj_alive(p))
             de_pawn_name(p, nm);
-        wk_put(o, me);
+        int r = wk_put(o, me);
         mi[j].by = NULL;
         mi[j].free = 0;
     }

@@ -330,10 +330,14 @@ static int sm_live;
 static void sm_see(uint8_t* o, uint8_t* f);
 static uint8_t* g_pe_flee;
 static void pe_stay(uint8_t* m, uint8_t* f, uint8_t* parms);
+static int gf_on;
+static void gf_pe(uint8_t* o, uint8_t* f);
 
 static void h_PE2(void* obj, void* fn, void* parms)
 {
     uint8_t* f = (uint8_t*)fn;
+    if (gf_on && f && obj && f[0xB4] && f[0xB4] < 3 && GetCurrentThreadId() == g_main_tid)
+        gf_pe((uint8_t*)obj, f);
     if (sm_live && f && obj && GetCurrentThreadId() == g_main_tid)
         sm_see((uint8_t*)obj, f);
     if (g_pe_flee && f == g_pe_flee && obj && parms && !g_client && GetCurrentThreadId() == g_main_tid)
@@ -344,8 +348,7 @@ static void h_PE2(void* obj, void* fn, void* parms)
     }
     if (g_client && f && obj && f[0xB4] == 0 && GetCurrentThreadId() == g_main_tid && hn_mine((uint8_t*)obj, f))
         return;
-    if (g_trial && (g_hosting || g_client) && f && obj && parms && GetCurrentThreadId() == g_main_tid &&
-        tm_pe((uint8_t*)obj, f, (uint8_t*)parms))
+    if (g_trial && f && obj && parms && GetCurrentThreadId() == g_main_tid && tm_pe((uint8_t*)obj, f, (uint8_t*)parms))
         return;
     if (!g_hosting && !g_client)
     {

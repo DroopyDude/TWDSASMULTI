@@ -183,6 +183,7 @@ static int bc_clear(uint8_t* o)
         g = bc_inner(o, "TWDInventoryData", "SalvageRecipeGuid");
         if (!r || !g)
         {
+            static int said;
             r = 0;
             return 0;
         };

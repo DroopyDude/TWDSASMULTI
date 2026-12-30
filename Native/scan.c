@@ -210,6 +210,7 @@ static void sk_relevant(void)
         return;
     uint8_t* w = actor_world(me);
     static int off, mask;
+    static int n;
     int c = 0;
     if (!off)
     {

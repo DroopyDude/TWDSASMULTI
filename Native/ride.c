@@ -522,7 +522,7 @@ static void rd_swap(uint8_t* me, int a, int b)
         if (u[0] > 150)
             u[0] = 150;
         rd_at(B, u, v);
-        wa_put(l[i], v[0], v[1], v[2]);
+        int r = wa_put(l[i], v[0], v[1], v[2]);
         n++;
     }
     int i = 0, c = 0;
@@ -841,7 +841,7 @@ static void rd_bring(uint8_t* me, DWORD now)
         if (k == 1)
             a[0] = a[1] = 0;
         rd_at(rd_c[f], a, v);
-        wa_put(l[i], v[0], v[1], v[2]);
+        int r = wa_put(l[i], v[0], v[1], v[2]);
     }
 }
 

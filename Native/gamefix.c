@@ -178,7 +178,7 @@ static void gx_numbers(void)
 {
     int i = 0;
     uint8_t* o;
-    static int hp;
+    static int hp, said;
     while ((o = gx_next(&i, CX("BP_Food_FirstAidKit_C", 0))))
     {
         if (!hp)
@@ -389,7 +389,7 @@ static void gx_flee(uint8_t* me)
         if (on)
         {
             uint8_t z[8] = {0};
-            de_call(o, "ShouldRunFromChainsaws", z);
+            int kn = de_call(o, "ShouldRunFromChainsaws", z);
             on = z[0];
         }
         if (on && s < 0 && e >= 0)
@@ -485,6 +485,7 @@ static void gx_tent(uint8_t* me)
     }
 }
 
+static int my_war(uint8_t* w);
 static void ec_lock(uint8_t* e, int k, int on);
 
 static void gx_echo(uint8_t* me)
@@ -515,7 +516,7 @@ static void gx_echo(uint8_t* me)
     }
     uint8_t *e = de_member(lv, "DLC2_NPC_Echo_ExecuteUbergraph_CH2_Hub_Dissidents_RefProperty"),
             *c = de_member(lv, "DLC2_EchoChair_ExecuteUbergraph_CH2_Hub_Dissidents_RefProperty");
-    if (!e || !c || !obj_alive(e) || !obj_alive(c) || tg_dead(e))
+    if (!e || !c || !obj_alive(e) || !obj_alive(c) || tg_dead(e) || my_war(actor_world(me)))
         return;
     if (sat != e)
     {
@@ -551,7 +552,7 @@ static void gx_echo(uint8_t* me)
         again++;
         since = now;
         uint8_t w[64] = {0};
-        de_call(lv, "EchoPlacesVisit1A", w);
+        int k = de_call(lv, "EchoPlacesVisit1A", w);
         return;
     }
     if (!g_client && pose && d < 110)
@@ -610,6 +611,71 @@ static void gd_hooks(void)
     hook_fn("GuardSees", 0x1EEDFF0, p, sizeof p, (void*)h_GdSees, (void**)&o_GdSees);
 }
 
+static uint8_t* ex_mm(void);
+
+static void gx_skiff(uint8_t* me)
+{
+    static DWORD t;
+    DWORD now = GetTickCount();
+    if (g_client || g_trial || now - t < 2000)
+        return;
+    t = now;
+    int n;
+    uint8_t** a = (uint8_t**)tj_list(&n);
+    uint8_t *k = NULL, *q = NULL, *r = NULL;
+    char c[80];
+    static int home;
+    for (int i = 0; a && i < n; i++)
+        if (a[i] && obj_alive(a[i]) && !strcmp(cb_name(*(uint8_t**)(a[i] + 0x10), c), "BP_Visit1_Task_C"))
+            k = a[i];
+    if (!k)
+        return;
+    uint8_t** d;
+    int m = tj_subs(k, &d);
+    for (int i = 0; i < m; i++)
+        if (d[i] && obj_alive(d[i]) && !strcmp(cb_name(*(uint8_t**)(d[i] + 0x10), c), "BP_Visit1_Subtask_E_C"))
+            q = d[i];
+        else if (d[i] && obj_alive(d[i]) && !strcmp(c, "BP_Visit1_Subtask_A_C"))
+            r = d[i];
+    if (!q)
+        return;
+    if (q[0x58] > 1)
+    {
+        uint8_t* mm = ex_mm();
+        if (r && r[0x58] == 1 && mm && ((char (*)(void*))(g_base + 0x206C250))(mm))
+        {
+            if (++home > 4)
+            {
+                home = 0;
+                tj_pc("CompleteSubtask", *(uint8_t**)(k + 0x10), *(uint8_t**)(r + 0x10), 0);
+            }
+        }
+        else
+            home = 0;
+        return;
+    }
+    if (de_alive_of("Map_FQ_Scenario_Prelude_C"))
+    {
+        uint8_t* l[8];
+        int pn = cb_players(me, l), j = 0, near_ = 0;
+        uint8_t* o;
+        while ((o = gx_next(&j, CX("BP_Map_C", 1))))
+        {
+            float* z = obj_alive(o) && actor_world(o) == actor_world(me) ? wa_loc(o) : NULL;
+            for (int i = 0; z && i < pn; i++)
+            {
+                float* w = wa_loc(l[i]);
+                if (w && (w[0] - z[0]) * (w[0] - z[0]) + (w[1] - z[1]) * (w[1] - z[1]) < 202500)
+                    near_ = 1;
+            }
+        }
+        if (!near_)
+            return;
+    }
+    tj_pc("CompleteSubtask", *(uint8_t**)(k + 0x10), *(uint8_t**)(q + 0x10), 0);
+    plog("The resting place can be travelled to");
+}
+
 static void gx_tick(void)
 {
     static DWORD t;
@@ -638,7 +704,10 @@ static void gx_tick(void)
     else if (k == 8)
         gx_flee(me);
     else if (k == 3)
+    {
         gx_numbers();
+        gx_skiff(me);
+    }
     else if (k == 4)
         gx_gloves();
     else

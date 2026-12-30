@@ -93,7 +93,7 @@ static void lv_tick(void)
     if (jam && s == 2 && was != 2)
     {
         uint8_t p[16] = {0};
-        de_call(o, "PerformUnJamAction", p);
+        int r = de_call(o, "PerformUnJamAction", p);
         jam = qi_yes(o, "IsJammed", 0);
         lv_jams++;
     }

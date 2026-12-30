@@ -607,17 +607,81 @@ static int sc_grip_off(uint8_t* hand)
     return de_call(hand, "IsGripDisabled", p) && p[0];
 }
 
+static int sc_locked(uint8_t* hand)
+{
+    uint8_t p[16] = {0};
+    return de_call(hand, "IsGripLocked", p) && p[0];
+}
+
+static uint8_t *sc_mine, *sc_freed;
+static int sc_was;
+static DWORD sc_freed_t;
+
+static void sc_lockto(uint8_t* hand, int on)
+{
+    uint8_t p[16] = {0};
+    p[0] = (uint8_t)on;
+    de_call(hand, "SetGripLocked", p);
+}
+
 static void sc_grip(uint8_t* hand, int off)
 {
     uint8_t p[16] = {0};
-    p[0] = (uint8_t)off;
-    p[1] = 1;
-    de_call(hand, "SetGripDisabled", p);
-    if (off || !sc_grip_off(hand))
+    if (off)
+    {
+        if (sc_mine != hand)
+        {
+            sc_mine = hand;
+            sc_was = sc_locked(hand);
+        }
+        p[0] = p[1] = 1;
+        de_call(hand, "SetGripDisabled", p);
         return;
-    p[0] = 0;
-    p[1] = 0;
+    }
     de_call(hand, "SetGripDisabled", p);
+    if (sc_mine == hand && !sc_was && sc_locked(hand))
+        sc_lockto(hand, 0);
+    sc_mine = NULL;
+    sc_freed = hand;
+    sc_freed_t = GetTickCount();
+}
+
+static void sc_guard(void)
+{
+    static DWORD t, bad;
+    DWORD now = GetTickCount();
+    if (!sc_freed || sc_left || now - t < 500)
+        return;
+    t = now;
+    if (!obj_alive(sc_freed))
+    {
+        sc_freed = NULL;
+        return;
+    }
+    if (now - sc_freed_t < 1000)
+        return;
+    uint8_t q[16] = {0};
+    uint8_t* me = gu_pawn();
+    int idle = me && !tg_dead(me) && *(int32_t*)(me + 0x31A8) == 0 && de_call(sc_freed, "GetGripActor", q) && !*(uint8_t**)q,
+        stuck = idle && (sc_grip_off(sc_freed) || sc_locked(sc_freed));
+    if (!stuck)
+    {
+        bad = 0;
+        if (now - sc_freed_t > 20000)
+            sc_freed = NULL;
+        return;
+    }
+    if (!bad)
+    {
+        bad = now;
+        return;
+    }
+    if (now - bad < 1500)
+        return;
+    bad = 0;
+    memset(q, 0, 16);
+    de_call(sc_freed, "SetGripDisabled", q);
+    sc_lockto(sc_freed, 0);
 }
 
 static void sc_drop(void)
@@ -794,6 +858,7 @@ static void sc_pin(uint8_t* menu)
         z[i] += g;
     }
     l = sqrtf(l);
+    static int far_said;
     if (l < .02f || l > 2000)
         return;
     uint8_t* f = de_method(menu, "K2_SetActorLocation");
@@ -823,7 +888,7 @@ static void sc_hold(uint8_t* menu)
         sc_left_t = now;
         sc_grip(sc_left, 1);
         sc_pinch = sc_pose_id(sc_left, "HP_Match");
-        sc_pose(sc_left, sc_pinch);
+        int ok = sc_pose(sc_left, sc_pinch);
         uint8_t* v = NULL;
         uint8_t q[16] = {0};
         if (de_call(sc_left, "GetVisualHandMesh", q))
@@ -844,7 +909,7 @@ static void sc_hold(uint8_t* menu)
         return;
     if (!sc_lock && (!g_is_flat || sc_tip_on))
     {
-        sc_face(menu, now - sc_left_t < 700);
+        float g = sc_face(menu, now - sc_left_t < 700);
     }
     sc_pin(menu);
     if (!sc_seen && now - sc_left_t > 430)
@@ -1276,6 +1341,7 @@ static void sc_point(void)
     {
         sc_late = 0;
         sc_drop();
+        sc_guard();
         sc_wic = NULL;
         sc_panel = NULL;
         sc_pan = NULL;
@@ -1444,6 +1510,7 @@ static void sc_net(int s, int look)
                 kind = sc_kind(*(uint8_t**)(got[i] + 0x10));
             }
         }
+    static int said;
     if (look || !ev || !ev[0] || !ng || !kind)
         return;
     uint8_t* me = gu_pawn();

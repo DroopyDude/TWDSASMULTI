@@ -286,7 +286,7 @@ static void en_tick(uint8_t* me, DWORD now)
                     if (l[i] != me)
                     {
                         m++;
-                        wa_put(l[i], ox[m % 6], -2340, 17362);
+                        int r = wa_put(l[i], ox[m % 6], -2340, 17362);
                     }
             }
         }
@@ -322,7 +322,7 @@ static void en_bring(void)
         float dx = z[0] - 1, dy = z[1] - 4400;
         if (dx * dx + dy * dy < 700 * 700 && fabsf(z[2] - 16210) < 300)
             continue;
-        wa_put(l[i], -60 + 60 * (m++ % 3), 4330, 16225);
+        int r = wa_put(l[i], -60 + 60 * (m++ % 3), 4330, 16225);
     }
 }
 

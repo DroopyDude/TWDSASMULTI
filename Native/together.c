@@ -65,6 +65,7 @@ static int tg_flask(uint8_t* o, uint8_t* f, void* parms)
     if (!h[x].is)
         return 0;
     cb_name(f, a);
+    static int said;
     if (g_client)
     {
         if (strcmp(a, "NonVRGripPress") && strcmp(a, "OnGripPress") && strcmp(a, "Grab") && strcmp(a, "OnInteractPress") &&
@@ -558,7 +559,7 @@ static void tg_screen(void)
     }
     uint8_t q[16] = {0};
     *(int32_t*)q = 5000;
-    de_call(w, "AddToViewport", q);
+    int r = de_call(w, "AddToViewport", q);
     {
         float sc[2] = {.78f, .78f};
         uint8_t v[16] = {0};

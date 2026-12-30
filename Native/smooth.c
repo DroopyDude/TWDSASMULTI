@@ -5,6 +5,7 @@ static uint8_t* hn_ptr(uint8_t* o, const char* fn, int arg);
 static void cl_tick(uint8_t* me);
 static void cl_one(uint8_t* o, uint8_t* me);
 static void cl_hold(uint8_t* o);
+#define SM_HIST 32
 
 typedef struct
 {
@@ -20,6 +21,18 @@ typedef struct
     DWORD hide, kt;
     int kn;
     HiTf k[2];
+    ObT cur[3];
+
+    struct
+    {
+        double ts;
+        ObT v[3];
+    } hs[SM_HIST];
+
+    int hn, hw, late;
+    double base, lag, step, play, last;
+    float stamp, fix[3];
+    int was;
 } SmP;
 
 static SmP sm_p[8];
@@ -82,8 +95,161 @@ static void sm_put(SmP* p)
     }
 }
 
+static double sm_now(void)
+{
+    LARGE_INTEGER q;
+    QueryPerformanceCounter(&q);
+    return q.QuadPart * 1000. / sm_f.QuadPart;
+}
+
+static double sm_wrap(double d)
+{
+    while (d > 262144)
+        d -= 524288;
+    while (d < -262144)
+        d += 524288;
+    return d;
+}
+
+static void sm_add_pose(SmP* p, double ms)
+{
+    double ts = ms;
+    float x = p->raw[0].s[0];
+    int st = x > 1.f && x < 1.0625f;
+    if (st)
+    {
+        double c = (x - 1) * 8388608.;
+        double l = p->hn ? p->hs[(p->hw + SM_HIST - 1) % SM_HIST].ts : c;
+        ts = p->hn && p->stamp ? l + sm_wrap(c - fmod(l, 524288.)) : c;
+    }
+    int jump = p->hn && sm_far(&p->raw[0], &p->hs[(p->hw + SM_HIST - 1) % SM_HIST].v[0]) > 250.f * 250.f;
+    double last = p->hn ? p->hs[(p->hw + SM_HIST - 1) % SM_HIST].ts : ts;
+    if (p->hn && (!!p->stamp != st || ts < last - 1000 || ts > last + 3000 || jump))
+        p->hn = 0;
+    else if (p->hn && ts <= last)
+        return;
+    double off = ms - ts;
+    if (!p->hn)
+    {
+        p->base = off;
+        if (!p->lag)
+            p->lag = 45;
+        if (!p->step)
+            p->step = 14;
+        p->hw = 0;
+        p->play = 0;
+    }
+    else
+    {
+        double g = ts - last;
+        if (g < 200)
+            p->step += (g - p->step) * .08;
+        if (off < p->base)
+            p->base = off;
+        else
+            p->base += (off - p->base) * .002;
+        double w = off - p->base + p->step * 1.6 + 4;
+        if (w > 180)
+            w = 180;
+        p->lag += (w - p->lag) * (w > p->lag ? .25 : .006);
+        if (p->lag < 18)
+            p->lag = 18;
+    }
+    p->stamp = (float)st;
+    p->hs[p->hw].ts = ts;
+    memcpy(p->hs[p->hw].v, p->raw, sizeof p->raw);
+    p->hw = (p->hw + 1) % SM_HIST;
+    if (p->hn < SM_HIST)
+        p->hn++;
+}
+
+static int sm_get(SmP* p, double ms)
+{
+    double want = p->base + p->lag, dt = ms - p->last;
+    if (!p->play || dt > 500 || fabs(want - p->play) > 250)
+        p->play = want;
+    else
+    {
+        double m = dt * (want > p->play ? .12 : .05), e = want - p->play;
+        p->play += e > m ? m : e < -m ? -m : e;
+    }
+    p->last = ms;
+    double at = ms - p->play;
+    int a = -1, b = -1;
+    for (int i = 0; i < p->hn; i++)
+    {
+        int q = (p->hw + SM_HIST - 1 - i) % SM_HIST;
+        if (p->hs[q].ts <= at)
+        {
+            a = q;
+            break;
+        }
+        b = q;
+    }
+    if (a < 0)
+        a = b;
+    if (b < 0)
+    {
+        int q = (a + SM_HIST - 1) % SM_HIST;
+        double over = at - p->hs[a].ts, g = p->hn > 1 ? p->hs[a].ts - p->hs[q].ts : 0;
+        p->late++;
+        if (over > 60)
+            over = 60;
+        if (g > 2 && g < 120)
+        {
+            for (int j = 0; j < 3; j++)
+            {
+                sm_mix(&p->hs[q].v[j], &p->hs[a].v[j], 1, &p->cur[j]);
+                for (int c = 0; c < 3; c++)
+                    p->cur[j].t[c] += (p->hs[a].v[j].t[c] - p->hs[q].v[j].t[c]) * (float)(over / g) * .8f;
+            }
+            return 1;
+        }
+        memcpy(p->cur, p->hs[a].v, sizeof p->cur);
+        return 1;
+    }
+    double g = p->hs[b].ts - p->hs[a].ts;
+    float k = g > .01 ? (float)((at - p->hs[a].ts) / g) : 1;
+    k = k < 0 ? 0 : k > 1 ? 1 : k;
+    for (int j = 0; j < 3; j++)
+        sm_mix(&p->hs[a].v[j], &p->hs[b].v[j], k, &p->cur[j]);
+    return 0;
+}
+
+static void sm_play(SmP* p, double ms)
+{
+    float o[3];
+    memcpy(o, p->cur[0].t, 12);
+    double dt = ms - p->last;
+    int l = sm_get(p, ms);
+    if (p->was && !l)
+    {
+        float d = 0;
+        for (int c = 0; c < 3; c++)
+        {
+            p->fix[c] = o[c] - p->cur[0].t[c];
+            d += p->fix[c] * p->fix[c];
+        }
+        if (d > 250.f * 250.f)
+            memset(p->fix, 0, 12);
+    }
+    p->was = l;
+    float k = expf(-(float)(dt > 0 ? dt : 0) / 110.f);
+    if (l)
+        k = 1;
+    for (int c = 0; c < 3; c++)
+    {
+        p->fix[c] *= k;
+        if (l)
+            p->fix[c] = 0;
+        for (int j = 0; j < 3; j++)
+            p->cur[j].t[c] += p->fix[c];
+    }
+}
+
 static void sm_pose(SmP* p, const LARGE_INTEGER* now)
 {
+    double ms = now->QuadPart * 1000. / sm_f.QuadPart;
     ObT* v[3];
     int fresh = 0;
     for (int j = 0; j < 3; j++)
@@ -93,13 +259,12 @@ static void sm_pose(SmP* p, const LARGE_INTEGER* now)
             memcmp(v[j]->t, p->raw[j].t, 12) && memcmp(v[j]->t, p->put[j].t, 12))
             fresh = 1;
     }
+    if (p->ok && v[0]->s[0] != p->put[0].s[0] && v[0]->s[0] != p->raw[0].s[0])
+        fresh = 1;
     if (!p->ok || fresh)
     {
-        double ms = p->ok ? (now->QuadPart - p->t.QuadPart) * 1000. / sm_f.QuadPart : 33;
-        int jump = !p->ok;
         for (int j = 0; j < 3; j++)
         {
-            ObT was = p->raw[j];
             if (!p->ok)
                 memcpy(&p->raw[j], v[j], sizeof(ObT));
             else
@@ -108,51 +273,65 @@ static void sm_pose(SmP* p, const LARGE_INTEGER* now)
                     memcpy(p->raw[j].q, v[j]->q, 16);
                 if (memcmp(v[j]->t, p->put[j].t, 12))
                     memcpy(p->raw[j].t, v[j]->t, 12);
+                if (memcmp(v[j]->s, p->put[j].s, 12))
+                    memcpy(p->raw[j].s, v[j]->s, 12);
             }
-            if (sm_far(&p->raw[j], &p->shown[j]) > 200.f * 200.f)
-                jump = 1;
-            (void)was;
         }
-        if (ms < 5)
-            ms = 5;
-        if (ms > 120)
-            ms = 120;
-        p->gap = p->ok && p->gap > 0 ? p->gap * .8 + ms * .2 : 33;
+        double was = p->t.QuadPart ? p->t.QuadPart * 1000. / sm_f.QuadPart : ms;
+        if (p->ok)
+            p->gap = p->gap > 0 ? p->gap * .9 + (ms - was) * .1 : ms - was;
         p->t = *now;
-        sm_grip(p);
-        if (jump)
-            memcpy(p->shown, p->aim, sizeof p->aim);
-        memcpy(p->from, p->shown, sizeof p->from);
+        sm_add_pose(p, ms);
         p->ok = 1;
     }
-    else
-    {
-        ObT was[3];
-        memcpy(was, p->aim, sizeof was);
-        sm_grip(p);
-        int mv = 0;
-        for (int j = 1; j < 3; j++)
-        {
-            float e = 0;
-            for (int c = 0; c < 4; c++)
-                e += was[j].q[c] * p->aim[j].q[c];
-            if (sm_far(&was[j], &p->aim[j]) > .04f || fabsf(e) < .99995f)
-                mv = 1;
-        }
-        if (mv)
-        {
-            memcpy(p->from, p->shown, sizeof p->from);
-            p->t = *now;
-        }
-    }
-    double k = (now->QuadPart - p->t.QuadPart) * 1000. / sm_f.QuadPart / (p->gap * 1.15 + 2);
-    if (k > 1)
-        k = 1;
+    sm_play(p, ms);
+    sm_grip(p);
+    memcpy(p->shown, p->aim, sizeof p->shown);
     for (int j = 0; j < 3; j++)
-    {
-        sm_mix(&p->from[j], &p->aim[j], (float)k, &p->shown[j]);
-    }
+        for (int c = 0; c < 3; c++)
+            p->shown[j].s[c] = 1;
     sm_put(p);
+}
+
+static void sm_stamp(uint8_t* o)
+{
+    static uint8_t *c, *cls;
+    static DWORD t;
+    uint8_t* k = *(uint8_t**)(o + 0x10);
+    if (cls != k || !c)
+    {
+        DWORD n = GetTickCount();
+        if (cls == k && n - t < 5000)
+            return;
+        t = n;
+        cls = k;
+        c = NULL;
+        uint8_t* f = de_method(o, "ExecuteUbergraph_BP_MPPlayerSync");
+        uint8_t* s = f ? *(uint8_t**)(f + 0x60) : NULL;
+        int m = f ? *(int32_t*)(f + 0x68) : 0;
+        static const float one[3] = {1, 1, 1};
+        char a[80];
+        for (int i = 18; s && i < m - 13 && !c; i++)
+        {
+            if (s[i] != 0x23 || s[i - 9] != s[i - 18])
+                continue;
+            float y[3];
+            memcpy(y, s + i + 1, 12);
+            if (y[1] != 1 || y[2] != 1 || y[0] < 1 || y[0] > 1.0625f)
+                continue;
+            (void)one;
+            uint8_t* p = *(uint8_t**)(s + i - 17);
+            if ((uintptr_t)p < 0x10000 || IsBadReadPtr(p, 0x40) || strcmp(cb_name(p + 0x10, a), "CallFunc_GetCameraLocation_ReturnValue"))
+                continue;
+            c = s + i + 1;
+        };
+        if (!c)
+            return;
+    }
+    float x = 1 + (float)((int)fmod(sm_now(), 524288.)) / 8388608.f;
+    if (x <= 1)
+        x = 1 + 1 / 8388608.f;
+    memcpy(c, &x, 4);
 }
 
 static void sm_raw(void)
@@ -169,6 +348,8 @@ static void sm_raw(void)
                 memcpy(v->q, p->raw[j].q, 16);
             if (!memcmp(v->t, p->put[j].t, 12))
                 memcpy(v->t, p->raw[j].t, 12);
+            if (!memcmp(v->s, p->put[j].s, 12))
+                memcpy(v->s, p->raw[j].s, 12);
         }
     }
 }
@@ -614,6 +795,20 @@ static uint8_t* sm_mem(uint8_t* p, size_t n)
     return ((uint8_t * (*)(uint8_t*, uint8_t*, size_t, uint32_t))(*(uint8_t***)m)[4])(m, p, n, 0);
 }
 
+static int sm_flat = 1;
+
+static uint8_t* hn_item(uint8_t* me, int d)
+{
+    uint8_t* h = hi_hand(me, d);
+    uint8_t* o = h && obj_alive(h) ? hn_ptr(h, "GetGripActor", 0) : NULL;
+    if (o && obj_alive(o))
+        return o;
+    if (!g_is_flat || !sm_flat)
+        return NULL;
+    o = de_member(me, d ? "RepRightHandHeldActor" : "RepLeftHandHeldActor");
+    return o && obj_alive(o) && cb_held_by(o) == me ? o : NULL;
+}
+
 static int sm_carry(uint8_t* o, uint8_t* me)
 {
     static int tm, sz, at[3], bad;
@@ -664,8 +859,7 @@ static int sm_carry(uint8_t* o, uint8_t* me)
     HiTf w, r, one = {{0, 0, 0, 1}, {0}, {1, 1, 1, 0}};
     for (int i = 0; i < 2; i++)
     {
-        uint8_t* h = hi_hand(me, i);
-        g[i] = h && obj_alive(h) ? sm_obj(h, "GetGripActor") : NULL;
+        g[i] = hn_item(me, i);
         if (g[i] && (cb_is(g[i], "Pawn") || cb_is(g[i], "BP_Recipe_C")))
             g[i] = NULL;
     }
@@ -814,7 +1008,7 @@ static void sm_body(SmP* p)
     p->bt = now;
     if (dt > .2f)
         dt = 1;
-    float l[3], r[4] = {0}, q[2], *h = p->raw[0].t;
+    float l[3], r[4] = {0}, q[2], *h = p->cur[0].t;
     fo_spot(ms, l);
     o_PE(ms, gr, r);
     q[0] = l[0] - h[0];
@@ -834,21 +1028,20 @@ static void sm_body(SmP* p)
     for (int i = 0; i < 3; i++)
     {
         p->rot[i] = sm_yaw(p->rot[i] + sm_yaw(r[i] - p->rot[i]) * g);
-        p->at[i] += (l[i] - p->at[i]) * g;
+        if (i == 2)
+            p->at[i] += (l[i] - p->at[i]) * g;
     }
     p->stand = 1;
-    float ln = sqrtf((l[0] - p->at[0]) * (l[0] - p->at[0]) + (l[1] - p->at[1]) * (l[1] - p->at[1]));
-    int go = !off && (sp > 25 || ln > 1.5f);
+    int go = !off && sp > 25;
     p->walk += ((go ? 1.f : 0.f) - p->walk) * (1 - expf(-dt / (go ? .06f : .25f)));
     if (off)
         p->walk = 0;
-    float k = 1 - expf(-dt / (go ? .5f : .08f));
+    float k = 1 - expf(-dt / (go ? 1.2f : .2f));
     for (int i = 0; i < 2; i++)
     {
         p->off[i] += (h[i] - l[i] - p->off[i]) * k;
-        p->by[i] = (p->at[i] + p->off[i] - p->shown[0].t[i]) * p->walk;
-        if (fabsf(p->by[i]) > 120)
-            p->by[i] = 0;
+        p->by[i] = 0;
+        p->at[i] = h[i] - p->off[i];
     }
     uint8_t b[512] = {0};
     memcpy(b + ml, p->at, 12);
@@ -940,6 +1133,7 @@ static void sm_tick(void)
             continue;
         if (de_member(o, "Owner") == gu_pc())
         {
+            sm_stamp(o);
             sm_carry(o, me);
             continue;
         }

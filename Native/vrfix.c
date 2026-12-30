@@ -2,6 +2,7 @@
 
 static int kb_mode, kb_was, kb_pass;
 static uint8_t *kb_w, *kb_f;
+static void np_tick(void);
 static int kb_hit;
 static void tn_name(const uint8_t* fn, char* out, int max);
 
@@ -31,7 +32,13 @@ static uint8_t* kb_front(void)
         int ix = kb_index(pg);
         uint8_t q[32] = {0};
         de_call(o, "GetParent", q);
-        int s = (ix > 0) * 4 + (*(uint8_t**)q != NULL) * 2;
+        uint8_t *up = *(uint8_t**)q, q2[32] = {0};
+        int sh = up && obj_alive(up) && de_call(up, "GetActiveWidget", q2) && *(uint8_t**)q2 == o, wd = 0;
+        {
+            uint8_t q3[32] = {0};
+            wd = de_call(o, "GetOwningPlayer", q3) && *(uint8_t**)q3 && *(uint8_t**)q3 == gu_pc();
+        }
+        int s = sh * 8 + (ix > 0) * 4 + (up != NULL) * 2 + wd * 16;
         if (s >= best)
         {
             best = s;
@@ -450,7 +457,7 @@ static void tn_setx(uint8_t* m, const char* n, uint8_t* x)
 static uint8_t* tn_make(uint8_t* c, int i, uint8_t* from)
 {
     static uint8_t* face;
-    static int tries;
+    static int said, tries;
     if (!face || !obj_alive(face))
     {
         if (tries > 5)
@@ -850,6 +857,10 @@ static void la_link(void)
 
 static void hn_sound(uint8_t* me, uint8_t* o);
 
+static void vx_spy(void)
+{
+}
+
 static void pv_tick(void)
 {
     static DWORD t, chg;
@@ -913,6 +924,7 @@ static void pv_tick(void)
         uint8_t p[64] = {0};
         if (x && obj_alive(x) && gu_text(s, p))
             de_call(x, "SetText", p);
+        static int said;
     }
 }
 
@@ -1222,6 +1234,47 @@ static void pb_version(uint8_t* w)
         de_call(t, "SetText", z);
 }
 
+static void pb_sp(void)
+{
+    static uint8_t *f, old[3];
+    static int cut;
+    static DWORD t;
+    int on = !g_hosting && !g_client && !g_solo;
+    if (!cb_names)
+        return;
+    if (f && !obj_alive(f))
+    {
+        f = NULL;
+        cut = 0;
+    }
+    if (!f)
+    {
+        DWORD now = GetTickCount();
+        if (now - t < 500)
+            return;
+        t = now;
+        f = de_find("TryInsert", "BP_MPPauseHook_C");
+        if (!f)
+            return;
+    }
+    if (on == cut)
+        return;
+    uint8_t* sc = *(uint8_t**)(f + 0x60);
+    int n = *(int32_t*)(f + 0x68);
+    if (!sc || n < 6 || n > 4096)
+        return;
+    if (on)
+    {
+        memcpy(old, sc, 3);
+        sc[0] = 0x04;
+        sc[1] = 0x0B;
+        sc[2] = 0x53;
+    }
+    else
+        memcpy(sc, old, 3);
+    cut = on;
+}
+
 static void pb_tick(void)
 {
     static uint8_t *was, *done;
@@ -1250,6 +1303,7 @@ static void pb_tick(void)
     uint8_t* w = pb_widget(ui);
     if (!w || !obj_alive(w))
     {
+        static int s;
         return;
     }
     if (w == done && now - born < 5000)
@@ -1457,8 +1511,10 @@ static void vx_tick(void)
     vr_note();
     vx_tour();
     pv_tick();
+    pb_sp();
     pb_tick();
     kb_tick();
+    np_tick();
     tn_tick();
     la_link();
     vp_tick();

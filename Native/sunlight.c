@@ -101,7 +101,7 @@ static void dl_hear(char** f, int n)
     if (mm && de_call(mm, "GetTimeOfDay", r) && r[0] != tod && tod >= 0 && tod < 4)
     {
         uint8_t p[16] = {(uint8_t)tod};
-        de_call(mm, "SetTimeOfDay", p);
+        int x = de_call(mm, "SetTimeOfDay", p);
     }
     if (f[4][0] == '-')
         return;

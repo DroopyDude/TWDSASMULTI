@@ -53,6 +53,7 @@ static void rs_tick(void)
         rs_n += k;
         rs_cn = 0;
         round++;
+        static int said;
         return;
     }
     for (int e = at + m < n ? at + m : n; at < e; at++)

@@ -183,8 +183,7 @@ static uint8_t* lm_make(uint8_t* me)
     {
         return NULL;
     }
-    lm_flag(c, "bUseInverseSquaredFalloff", 0);
-    lm_flag(c, "bUseTemperature", 1);
+    int ok = lm_flag(c, "bUseInverseSquaredFalloff", 0) + lm_flag(c, "bUseTemperature", 1);
     int io = cb_prop(c, "Intensity");
     if (io)
         *(float*)(c + io) = 4;
@@ -259,6 +258,7 @@ static void lu_tick(uint8_t* me)
         lm_flag(h, "bUVUnlocked", 1);
         ch = 1;
     }
+    static int said;
 }
 
 static void lm_tick(void)

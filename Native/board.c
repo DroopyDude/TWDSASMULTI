@@ -14,7 +14,7 @@ static struct
     uint8_t *own, *comp, *wid;
     int on, say;
     DWORD t, made;
-} bs[5];
+} bs[6];
 
 static float bs_d = 1;
 static int bd_drink, bd_block;
@@ -153,7 +153,7 @@ static void bd_find(void)
         bd.skiff = v[2];
         bd.fs = bd.ms = -1;
         float c[3] = {0}, e[3] = {0};
-        bd_box(v[2], c, e);
+        int r = bd_box(v[2], c, e);
     }
 }
 
@@ -293,7 +293,7 @@ static void bs_run(int k, uint8_t* own, const float* at, const char* text, int s
         if (!bs[k].on)
         {
             uint8_t e[16] = {0};
-            de_call(w, "Expand", e);
+            int r = de_call(w, "Expand", e);
         }
         bs[k].on = 1;
         bs[k].t = now;
@@ -301,7 +301,7 @@ static void bs_run(int k, uint8_t* own, const float* at, const char* text, int s
     else if (!want && bs[k].on)
     {
         uint8_t e[16] = {0};
-        de_call(w, "Shrink", e);
+        int r = de_call(w, "Shrink", e);
         bs[k].on = 0;
         bs[k].t = now;
     }
@@ -328,10 +328,12 @@ static void bs_run(int k, uint8_t* own, const float* at, const char* text, int s
     memcpy(p + ob_at(mv, "NewRotation"), rt, 12);
     p[ob_at(mv, "bTeleport")] = 1;
     o_PE(c, mv, p);
-    float q0 = k == 2 ? .066f * bs_d : k > 2 ? .066f : .1f;
+    float q0 = k == 2 ? .066f * bs_d : k == 5 ? .1f : k > 2 ? .066f : .1f;
     float sc[4] = {q0, q0, q0, 0};
     de_call(c, "SetWorldScale3D", sc);
 }
+
+static int ab_here(const float* z);
 
 static float bd_far(const float* c)
 {
@@ -417,7 +419,7 @@ static void bd_tick(void)
         if (z)
         {
             float at[3] = {z[0], z[1], z[2] + 215};
-            bs_run(1, bd.skiff, at, "All players must be on the skiff to travel.", 1, k > 1 && !boat && bd_far(z) < 600);
+            bs_run(1, bd.skiff, at, "All players must be on the skiff to travel.", 1, k > 1 && !boat && bd_far(z) < 600 && !ab_here(z));
         }
     }
 }

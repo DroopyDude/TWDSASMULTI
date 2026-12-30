@@ -43,12 +43,15 @@ static int g_lb_n;
 static char g_join_code[12];
 static volatile LONG g_join_state;
 static volatile LONG g_join_gen;
-#define TWDMP_VERSION "1.0.2"
+#define TWDMP_VERSION "1.0.3"
 #include "update.c"
 static const char* k_join_text[] = {"Idle", "Trying",  "Invalid", "Banned", "Joined",      "Live",        "NoHost",
                                     "Full", "Version", "Member",  "Story",  "Unreachable", "ServersFull", "Kicked"};
 static volatile int g_kicked;
-static volatile LONG g_join_force;
+static volatile LONG g_join_force, g_np_ask, g_np_msg;
+static int g_lb_slot;
+static DWORD g_quit_t;
+static int g_rejoin;
 static int g_ns_mode[7] = {-1, -1, -1, -1, -1, -1, -1};
 static const char* k_diff_name[] = {"Story", "Standard", "Advanced", "Imported"};
 static char g_host_ver[24];
@@ -127,7 +130,7 @@ static int is_banned(const char* id)
     return hit;
 }
 
-static void add_ban(const char* id)
+static void add_ban(const char* id, const char* tag)
 {
     if (!valid_id(id) || is_banned(id))
         return;
@@ -136,7 +139,7 @@ static void add_ban(const char* id)
     FILE* f = _wfopen(p, L"ab");
     if (f)
     {
-        fprintf(f, "%s\n", id);
+        fprintf(f, "%s %s\n", id, tag);
         fclose(f);
     }
 }
@@ -167,7 +170,7 @@ static void clean_display(const char* in, char* out, size_t n)
 
 static struct
 {
-    int maxp, ff, npc[4], resp, tagshb, mw, mi, mn, walls, mode, tmap, trule;
+    int maxp, ff, npc[4], resp, tagshb, mw, mi, mn, walls, mode, tmap, trule, net;
 } g_ss[7] = {{5, 0, {0, 0, 0, 0}, 0, 1}, {5, 0, {0, 0, 0, 0}, 0, 1}, {5, 0, {0, 0, 0, 0}, 0, 1}, {5, 0, {0, 0, 0, 0}, 0, 1},
              {5, 0, {0, 0, 0, 0}, 0, 1}, {5, 0, {0, 0, 0, 0}, 0, 1}, {5, 0, {0, 0, 0, 0}, 0, 1}};
 
@@ -203,6 +206,7 @@ static void ss_load(int n)
     g_ss[n].mi = ss_pct(GetPrivateProfileIntW(L"Server", L"Items", 0, p));
     g_ss[n].mn = ss_pct(GetPrivateProfileIntW(L"Server", L"People", 0, p));
     g_ss[n].walls = GetPrivateProfileIntW(L"Server", L"NamesThroughWalls", 1, p) != 0;
+    g_ss[n].net = GetPrivateProfileIntW(L"Server", L"P2P", 0, p) == 1;
 }
 
 static void ss_save(int n)
@@ -230,12 +234,35 @@ static void ss_save(int n)
     WritePrivateProfileStringW(L"Server", L"People", v, p);
     _snwprintf(v, 8, L"%d", g_ss[n].walls);
     WritePrivateProfileStringW(L"Server", L"NamesThroughWalls", v, p);
+    _snwprintf(v, 8, L"%d", g_ss[n].net);
+    WritePrivateProfileStringW(L"Server", L"P2P", v, p);
     _snwprintf(v, 8, L"%d", g_ss[n].mode);
     WritePrivateProfileStringW(L"Server", L"Trial", v, p);
     _snwprintf(v, 8, L"%d", g_ss[n].tmap);
     WritePrivateProfileStringW(L"Server", L"TrialMap", v, p);
     _snwprintf(v, 8, L"%d", g_ss[n].trule);
     WritePrivateProfileStringW(L"Server", L"TrialAdvanced", v, p);
+}
+
+static int ss_locked(void)
+{
+    return g_hosting || g_lb_n > 0;
+}
+
+static void eos_host_open(const char* code);
+
+static void ss_net(int on)
+{
+    if (g_slot < 1 || g_slot > 6 || ss_locked())
+        return;
+    ss_load(g_slot);
+    if (g_ss[g_slot].net == on)
+        return;
+    g_ss[g_slot].net = on;
+    ss_save(g_slot);
+    plog("Server %d uses %s", g_slot, on ? "P2P" : "the relay");
+    if (g_code[0] && g_lb_slot == g_slot)
+        eos_host_open(g_code);
 }
 
 static void ss_set(const wchar_t* a)
@@ -258,6 +285,11 @@ static void ss_set(const wchar_t* a)
     }
     else if (!_wcsicmp(key, L"FF"))
         g_ss[g_slot].ff = on;
+    else if (!_wcsicmp(key, L"P2P"))
+    {
+        ss_net(on);
+        return;
+    }
     else if (!_wcsnicmp(key, L"NPC", 3) && key[3] >= L'0' && key[3] <= L'3' && !key[4])
         g_ss[g_slot].npc[key[3] - L'0'] = on;
     else if (!_wcsicmp(key, L"TAGSHB"))
@@ -437,12 +469,11 @@ static void lobby_open(void)
     {
         return;
     }
-    static int open_slot;
-    if (g_code[0] && open_slot == g_slot)
+    if (g_code[0] && g_lb_slot == g_slot)
     {
         return;
     }
-    open_slot = g_slot;
+    g_lb_slot = g_slot;
     static const char al[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     unsigned int r;
     EnterCriticalSection(&g_lb_cs);
@@ -478,9 +509,11 @@ static void lobby_remove(int i, int ban)
     {
         if (ban)
         {
-            add_ban(g_lb[i].id);
+            char tag[48];
+            snprintf(tag, 48, "%lld %s", (long long)time(NULL), g_lb[i].name);
+            add_ban(g_lb[i].id, tag);
             if (g_lb[i].pu[0])
-                add_ban(g_lb[i].pu);
+                add_ban(g_lb[i].pu, tag);
         }
         eos_drop(g_lb[i].pu);
         for (int k = i; k + 1 < g_lb_n; k++)
@@ -686,6 +719,8 @@ static DWORD WINAPI join_thread(void* u)
         if (st != 4)
         {
             plog("Could not join: %s", k_join_text[st]);
+            if (g_rejoin && (st == 6 || st == 2))
+                InterlockedExchange(&g_np_msg, 1);
             return 0;
         }
         Sleep(2000);
@@ -702,7 +737,7 @@ static DWORD WINAPI member_thread(void* u)
     int bad = 0;
     for (;;)
     {
-        for (int i = 0; i < 20; i++)
+        for (int i = 0; i < (bad ? 8 : 20); i++)
         {
             Sleep(500);
             if (gen != g_join_gen || g_join_state != 9)
@@ -717,6 +752,7 @@ static DWORD WINAPI member_thread(void* u)
             InterlockedIncrement(&g_join_gen);
             InterlockedExchange(&g_join_state, st == 3 ? 3 : 0);
             plog("The server is gone: %s", k_join_text[st]);
+            InterlockedExchange(&g_np_msg, st == 3 ? 2 : 1);
             return 0;
         }
     }
@@ -731,6 +767,7 @@ static void join_to_member(void)
     {
         InterlockedIncrement(&g_join_gen);
         InterlockedExchange(&g_join_state, g_kicked == 3 ? 3 : 13);
+        InterlockedExchange(&g_np_msg, g_kicked == 3 ? 2 : 3);
         plog("You were %s from the server", g_kicked == 3 ? "banned" : "kicked");
         g_kicked = 0;
         return;
@@ -741,7 +778,9 @@ static void join_to_member(void)
 
 static void left_map(void)
 {
-    if (g_client || g_join_state == 5)
+    if (g_quit_t && GetTickCount() - g_quit_t < 20000)
+        ;
+    else if (g_client || g_join_state == 5)
         join_to_member();
 }
 
@@ -751,11 +790,18 @@ static void join_start(const wchar_t* w)
     {
         InterlockedIncrement(&g_join_gen);
         InterlockedExchange(&g_join_state, 1);
+        g_rejoin = 1;
         plog("Rejoining the server");
         CreateThread(NULL, 0, join_thread, (void*)(intptr_t)g_join_gen, 0, NULL);
         return;
     }
+    g_quit_t = 0;
+    g_rejoin = 0;
+    InterlockedExchange(&g_np_msg, 0);
     InterlockedExchange(&g_join_force, 0);
+    InterlockedExchange(&ev_cl_yes, 0);
+    InterlockedExchange(&ev_cl_set, 0);
+    InterlockedExchange(&g_np_ask, 0);
     char code[12] = {0};
     int k = 0;
     for (; *w && k < 10; w++)
@@ -795,6 +841,8 @@ static void join_leave(void)
     InterlockedIncrement(&g_join_gen);
     InterlockedExchange(&g_join_state, 0);
     g_my_disp[0] = 0;
+    g_quit_t = GetTickCount() | 1;
+    InterlockedExchange(&g_np_msg, 0);
     plog("Left the server");
 }
 
@@ -1038,7 +1086,7 @@ static void lobby_poll_ui(uint8_t* world)
         size_t l = wcslen(v);
         char q[64];
         trial_label(q, 64);
-        _snwprintf(v + l, 2000 - l, L";%d;%d;%hs", sl == 4, ss_mode(4) != 0, q);
+        _snwprintf(v + l, 2000 - l, L";%d;%d;%hs;%d;%d", sl == 4, ss_mode(4) != 0, q, g_ss[sl].net, ss_locked());
     }
     {
         wchar_t mp[600];

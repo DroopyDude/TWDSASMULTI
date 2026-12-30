@@ -1,5 +1,8 @@
 // TWDSASMULTI Source Code. If you wish to sample or use this code in general, you must abide by the GPL-3.0 License rules stated on the provided License.txt, which can be found on the TWDSASMULTI Github page.
 
+static void hi_euler(const float* q, float* r);
+static int sc_vec(uint8_t* o, const char* fn, float* v);
+
 static int fo_flag(uint8_t* o, const char* fn)
 {
     uint8_t* f = de_method(o, fn);
@@ -20,7 +23,7 @@ static void fo_spot(uint8_t* c, float* v)
 static void fo_tick(void)
 {
     static DWORD t, say;
-    static int told;
+    static int fixed, told;
     DWORD now = GetTickCount();
     static int part;
     if (!g_client || !cb_names || now - t < 40)
@@ -72,6 +75,47 @@ static void fo_tick(void)
                 mv[sm] = 0;
                 if (off > 5)
                     off = 999;
+            }
+            {
+                static int br;
+                if (!br)
+                    br = cb_prop(o, "BaseRotationOffset");
+                float* rl = (float*)(ms + 0x124);
+                if (br && bo && sim != 1 && fo_flag(o, "IsRagdollActive") != 1 && !fo_flag(ms, "IsSimulatingPhysics") && (!sm || !mv[sm]))
+                {
+                    float e[3], *b = (float*)(o + bo);
+                    hi_euler((float*)(o + br), e);
+                    float d = fmodf(rl[4] - e[1] + 540.f, 360.f) - 180.f, x = rl[0] - b[0], y = rl[1] - b[1];
+                    float wr[3] = {0}, ar[3] = {0};
+                    int stale = 0;
+                    if (sc_vec(ms, "K2_GetComponentRotation", wr) && sc_vec(o, "K2_GetActorRotation", ar))
+                    {
+                        float g = fmodf(wr[1] - ar[1] - rl[4] + 1260.f, 360.f) - 180.f;
+                        stale = fabsf(g) > 2 || off > 4;
+                    }
+                    uint8_t* f = stale || fabsf(d) > 1.5f || fabsf(rl[3] - e[0]) > 3 || fabsf(rl[5] - e[2]) > 3 || fabsf(x) + fabsf(y) > 3
+                                     ? de_method(ms, "K2_SetRelativeLocationAndRotation")
+                                     : NULL;
+                    if (f)
+                    {
+                        uint8_t p[256] = {0};
+                        float at[3] = {b[0], b[1], rl[2]};
+                        memcpy(p + ob_at(f, "NewLocation"), at, 12);
+                        memcpy(p + ob_at(f, "NewRotation"), e, 12);
+                        int tp = ob_parm(f, "bTeleport");
+                        if (tp > 0)
+                            p[tp] = 1;
+                        if (stale)
+                        {
+                            float n[3] = {e[0], e[1] + 2, e[2]};
+                            uint8_t z2[256];
+                            memcpy(z2, p, 256);
+                            memcpy(z2 + ob_at(f, "NewRotation"), n, 12);
+                            o_PE(ms, f, z2);
+                        }
+                        o_PE(ms, f, p);
+                    }
+                }
             }
             if (off > 60 && bo)
             {
@@ -170,9 +214,11 @@ static void fo_say(const char* w, uint8_t* o, uint8_t* m)
     }
     float v[3], *z = wa_loc(o);
     fo_spot(m, v);
+    uint8_t* par = de_member(m, "AttachParent");
     int gr = cb_prop(m, "GlobalAnimRateScale"), am = cb_prop(m, "AnimationMode"), pr = cb_prop(m, "CollisionProfileName");
     uint8_t* ai = de_member(m, "AnimScriptInstance");
     (void)pr;
+    float* q = (float*)(m + 0x124);
 }
 
 static void fo_rigs(void)

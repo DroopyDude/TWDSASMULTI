@@ -1352,6 +1352,7 @@ static void ob_pose(ObSec* s, uint8_t* leader, int headless)
                                    (h1[0] * h2[1] - h1[1] * h2[0]) / l},
                           m = v_len(n2), w = (m - .06f) / .2f;
                     w = w < 0 ? 0 : w > 1 ? 1 : w;
+                    float t = w > 0 ? q_roll(C[i], h1, n2, w) : 0;
                     q_rot(C[i], up, hz);
                     static DWORD lt;
                     static int lc;
@@ -1770,6 +1771,7 @@ static void vb_calc(uint8_t* mm)
             {
                 st[d] = GetTickCount();
                 said[d]++;
+                float pw[3] = {P[0][0] - W[0], P[0][1] - W[1], P[0][2] - W[2]};
             }
         }
         if (d == 1 && (g_push[0] != 0 || g_push[1] != 0 || g_push[2] != 0))
@@ -2261,6 +2263,8 @@ static void ob_link(void)
     VirtualProtect(&vt[4], 8, old, &old);
 }
 
+static int bw_dev;
+
 static struct
 {
     uint64_t path;
@@ -2324,6 +2328,18 @@ static void bw_tick(uint8_t* me)
             }
         if (s < 0 || !tg)
             continue;
+        if (bw_dev && pw != me)
+        {
+            bw_dev = 0;
+            for (int j = 0; j < g_skn[SK_SEC]; j++)
+            {
+                uint8_t* o = g_sk[SK_SEC][j];
+                if (obj_alive(o) && *(uint8_t**)(o + 0x20) == y)
+                    ob_flag(o, "SetHiddenInGame", 1);
+            }
+            ob_flag(av, "SetHiddenInGame", 1);
+            continue;
+        }
         if (ob_bool(y, ah) || *(int32_t*)(y + tg + 8) < 1)
         {
             bw_v[s].bad = bw_v[s].few = 0;

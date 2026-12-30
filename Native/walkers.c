@@ -103,6 +103,7 @@ static void wa_list(void)
         float* z = wa_loc(o);
         if (!z)
             continue;
+        float s = sqrtf((z[0] - c[0]) * (z[0] - c[0]) + (z[1] - c[1]) * (z[1] - c[1]) + (z[2] - c[2]) * (z[2] - c[2])) / 100;
         int hid = wa_bit(o, "bHidden");
         uint8_t** v = *(uint8_t***)o;
         int nf = cb_prop(o, "NetUpdateFrequency"), nd = cb_prop(o, "NetDormancy"), nc = cb_prop(o, "NetCullDistanceSquared");
@@ -340,8 +341,30 @@ static int wa_unwound(int all)
             n++;
         }
     }
+    static int said;
     return n;
 }
+
+static void wa_hands(void)
+{
+    uint8_t* me = gu_pawn();
+    if (!me)
+        return;
+    float* a = wa_loc(me);
+    for (int i = 0; i < g_skn[SK_SYNC]; i++)
+    {
+        uint8_t* s = g_sk[SK_SYNC][i];
+        if (!obj_alive(s) || de_member(s, "OwnerChar") != me)
+            continue;
+        int h = cb_prop(s, "HeadT"), l = cb_prop(s, "HandLT"), r = cb_prop(s, "HandRT");
+        if (!h || !l || !r)
+        {
+            return;
+        }
+        float *H = (float*)(s + h) + 4, *L = (float*)(s + l) + 4, *R = (float*)(s + r) + 4;
+    }
+}
+
 
 static int wa_down(uint8_t* o)
 {
@@ -528,6 +551,16 @@ typedef struct
 static WaPc wa_pc[96];
 static void (*o_WalkAnim)(uint8_t*, float);
 
+static int wa_mode(uint8_t* mv)
+{
+    static int at;
+    if (!at)
+        at = cb_prop(mv, "MovementMode");
+    return at ? mv[at] : 1;
+}
+
+static void wj_after(uint8_t* a, uint8_t* o);
+
 static void h_WalkAnim(uint8_t* an, float dt)
 {
     if (g_client && an && GetCurrentThreadId() == g_main_tid)
@@ -542,12 +575,15 @@ static void h_WalkAnim(uint8_t* an, float dt)
                         float* v = (float*)(mv + 0x27C);
                         v[0] = wa_pc[j].v[0];
                         v[1] = wa_pc[j].v[1];
-                        v[2] = 0;
+                        if (wa_mode(mv) != 3)
+                            v[2] = 0;
                     }
                     break;
                 }
     }
     o_WalkAnim(an, dt);
+    if (g_client && an && GetCurrentThreadId() == g_main_tid)
+        wj_after(an, *(uint8_t**)(an + 0xB60));
 }
 
 static struct
@@ -733,6 +769,8 @@ static void wa_pace(void)
         {
             uint8_t* o = g_sk[k ? SK_NPC : SK_WALKER][i];
             if (!obj_alive(o) || actor_world(o) != w)
+                continue;
+            if (k && tg_dead(o))
                 continue;
             float* z = wa_loc(o);
             uint8_t* mv = de_member(o, "CharacterMovement");
