@@ -22,7 +22,7 @@ static void po_arms(const char* id)
 
     uint8_t** ch = *(uint8_t***)(g_base + 0x69D5090);
     int nn = *(int32_t*)(g_base + 0x69D50A4);
-    for (int i = 0; i < nn; i++)
+    for (int i = cx_at(CX("SkeletalMeshComponent", 1), 0); i < nn; i = cx_at(CX("SkeletalMeshComponent", 1), i + 1))
     {
         uint8_t* q = ch[i >> 16];
         uint8_t* c = q ? *(uint8_t**)(q + (size_t)(i & 0xFFFF) * 0x18) : NULL;
@@ -50,7 +50,7 @@ static void po_arms(const char* id)
                     break;
                 }
             int g = 0;
-            for (int j = 0; j < nn; j++)
+            for (int j = cx_at(CX("SceneCaptureComponent2D", 1), 0); j < nn; j = cx_at(CX("SceneCaptureComponent2D", 1), j + 1))
             {
                 uint8_t* q2 = ch[j >> 16];
                 uint8_t* s2 = q2 ? *(uint8_t**)(q2 + (size_t)(j & 0xFFFF) * 0x18) : NULL;
@@ -91,7 +91,7 @@ static void po_sharp(void)
     uint8_t** ch = *(uint8_t***)(g_base + 0x69D5090);
     int nn = *(int32_t*)(g_base + 0x69D50A4), k = 0;
     static int said;
-    for (int i = 0; i < nn; i++)
+    for (int i = cx_at(CX("MeshComponent", 1), 0); i < nn; i = cx_at(CX("MeshComponent", 1), i + 1))
     {
         uint8_t* q = ch[i >> 16];
         uint8_t* c = q ? *(uint8_t**)(q + (size_t)(i & 0xFFFF) * 0x18) : NULL;

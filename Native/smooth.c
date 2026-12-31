@@ -5,13 +5,14 @@ static uint8_t* hn_ptr(uint8_t* o, const char* fn, int arg);
 static void cl_tick(uint8_t* me);
 static void cl_one(uint8_t* o, uint8_t* me);
 static void cl_hold(uint8_t* o);
-#define SM_HIST 32
+#define SM_HIST 64
 
 typedef struct
 {
     uint8_t* o;
     ObT raw[3], shown[3], from[3], aim[3];
     ObT put[3];
+    float sat, sure;
     float off[2], by[2], at[3], rot[3], walk;
     int stand;
     LARGE_INTEGER bt;
@@ -33,6 +34,17 @@ typedef struct
     double base, lag, step, play, last;
     float stamp, fix[3];
     int was;
+    uint64_t id;
+    float vel[2], vsum[2], vdt;
+    uint8_t* pw;
+    float hv[3], calm, away, lost;
+    int mend;
+    uint32_t key;
+    DWORD line;
+    uint8_t* had[2];
+    float tall, low, lift;
+    int seen;
+    LARGE_INTEGER tt;
 } SmP;
 
 static SmP sm_p[8];
@@ -66,16 +78,31 @@ static float sm_far(const ObT* a, const ObT* b)
     return x * x + y * y + z * z;
 }
 
+static uint64_t sm_id(uint8_t* o)
+{
+    return (uint64_t) * (uint32_t*)(o + 0xC) << 32 ^ *(uint64_t*)(o + 0x18);
+}
+
 static SmP* sm_slot(uint8_t* o)
 {
+    uint64_t d = sm_id(o);
     for (int i = 0; i < 8; i++)
         if (sm_p[i].o == o)
+        {
+            if (sm_p[i].id != d)
+            {
+                memset(&sm_p[i], 0, sizeof sm_p[i]);
+                sm_p[i].o = o;
+                sm_p[i].id = d;
+            }
             return &sm_p[i];
+        }
     for (int i = 0; i < 8; i++)
         if (!sm_p[i].o || !obj_alive(sm_p[i].o))
         {
             memset(&sm_p[i], 0, sizeof sm_p[i]);
             sm_p[i].o = o;
+            sm_p[i].id = d;
             return &sm_p[i];
         }
     return NULL;
@@ -91,13 +118,33 @@ static void sm_put(SmP* p)
         p->put[j] = p->shown[j];
         p->put[j].t[0] += p->by[0];
         p->put[j].t[1] += p->by[1];
+        if (!j)
+            p->put[j].t[2] += p->lift;
         memcpy(p->o + sm_off[j], &p->put[j], sizeof(ObT));
     }
+}
+
+static int sm_clk;
+static DWORD sm_end;
+static LARGE_INTEGER sm_frm;
+
+static void sm_clock(LARGE_INTEGER* t)
+{
+    if (sm_clk && sm_end && GetTickCount() - sm_end < 250)
+    {
+        *t = sm_frm;
+        return;
+    }
+    QueryPerformanceCounter(&sm_frm);
+    sm_clk = 1;
+    *t = sm_frm;
 }
 
 static double sm_now(void)
 {
     LARGE_INTEGER q;
+    if (!sm_f.QuadPart)
+        QueryPerformanceFrequency(&sm_f);
     QueryPerformanceCounter(&q);
     return q.QuadPart * 1000. / sm_f.QuadPart;
 }
@@ -111,66 +158,99 @@ static double sm_wrap(double d)
     return d;
 }
 
-static void sm_add_pose(SmP* p, double ms)
+static void sm_feed(SmP* p, const ObT* v, double ms)
 {
     double ts = ms;
-    float x = p->raw[0].s[0];
-    int st = x > 1.f && x < 1.0625f;
+    float x = v[0].s[0];
+    int st = x > 1.f && x < 1.0625f, n = p->hn, e = (p->hw + SM_HIST - 1) % SM_HIST;
     if (st)
     {
         double c = (x - 1) * 8388608.;
-        double l = p->hn ? p->hs[(p->hw + SM_HIST - 1) % SM_HIST].ts : c;
-        ts = p->hn && p->stamp ? l + sm_wrap(c - fmod(l, 524288.)) : c;
+        double l = n ? p->hs[e].ts : c;
+        ts = n && p->stamp ? l + sm_wrap(c - fmod(l, 524288.)) : c;
     }
-    int jump = p->hn && sm_far(&p->raw[0], &p->hs[(p->hw + SM_HIST - 1) % SM_HIST].v[0]) > 250.f * 250.f;
-    double last = p->hn ? p->hs[(p->hw + SM_HIST - 1) % SM_HIST].ts : ts;
-    if (p->hn && (!!p->stamp != st || ts < last - 1000 || ts > last + 3000 || jump))
-        p->hn = 0;
-    else if (p->hn && ts <= last)
+    double last = n ? p->hs[e].ts : ts, g = ts - last;
+    if (n && g <= 0 && g > -1000 && (p->stamp != 0) == st)
         return;
+    float far2 = 250.f + (g > 0 && g < 3000 ? (float)g * .9f : 0);
+    int cut = n && ((p->stamp != 0) != st || g < -1000 || g > 3000 || sm_far(&v[0], &p->hs[e].v[0]) > far2 * far2);
+    if (cut)
+        p->hn = 0;
     double off = ms - ts;
     if (!p->hn)
     {
         p->base = off;
         if (!p->lag)
-            p->lag = 45;
+            p->lag = 60;
         if (!p->step)
-            p->step = 14;
+            p->step = 33;
         p->hw = 0;
         p->play = 0;
     }
     else
     {
-        double g = ts - last;
-        if (g < 200)
-            p->step += (g - p->step) * .08;
+        if (g < 1000)
+            p->step += ((g < 300 ? g : 300) - p->step) * (g > p->step ? .2 : .06);
         if (off < p->base)
             p->base = off;
         else
             p->base += (off - p->base) * .002;
-        double w = off - p->base + p->step * 1.6 + 4;
-        if (w > 180)
-            w = 180;
-        p->lag += (w - p->lag) * (w > p->lag ? .25 : .006);
+        double w = off - p->base + p->step * 1.5 + 6;
+        if (w > 420)
+            w = 420;
+        p->lag += (w - p->lag) * (w > p->lag ? .35 : .008);
         if (p->lag < 18)
             p->lag = 18;
     }
+    if (p->was)
+        p->mend = 1;
     p->stamp = (float)st;
     p->hs[p->hw].ts = ts;
-    memcpy(p->hs[p->hw].v, p->raw, sizeof p->raw);
+    memcpy(p->hs[p->hw].v, v, sizeof p->hs[0].v);
     p->hw = (p->hw + 1) % SM_HIST;
     if (p->hn < SM_HIST)
         p->hn++;
 }
 
+static void sm_speed(SmP* p, int a)
+{
+    int c = a, back = (p->hw + SM_HIST - 1 - a + SM_HIST) % SM_HIST;
+    for (int i = back + 1; i < p->hn; i++)
+    {
+        int q = (p->hw + SM_HIST * 2 - 1 - i) % SM_HIST;
+        double g = p->hs[a].ts - p->hs[q].ts;
+        if (g > 400)
+            break;
+        c = q;
+        if (g >= 90)
+            break;
+    }
+    double g = p->hs[a].ts - p->hs[c].ts;
+    memset(p->hv, 0, 12);
+    if (g < 5)
+        return;
+    float l = 0;
+    for (int i = 0; i < 3; i++)
+    {
+        p->hv[i] = (float)((p->hs[a].v[0].t[i] - p->hs[c].v[0].t[i]) / g);
+        l += p->hv[i] * p->hv[i];
+    }
+    l = sqrtf(l);
+    if (l > .9f)
+        for (int i = 0; i < 3; i++)
+            p->hv[i] *= .9f / l;
+}
+
 static int sm_get(SmP* p, double ms)
 {
     double want = p->base + p->lag, dt = ms - p->last;
-    if (!p->play || dt > 500 || fabs(want - p->play) > 250)
+    if (!p->play || dt > 1000 || fabs(want - p->play) > 700)
         p->play = want;
     else
     {
-        double m = dt * (want > p->play ? .12 : .05), e = want - p->play;
+        double e = want - p->play, r = fabs(e) / 500;
+        r = r < .08 ? .08 : r > .35 ? .35 : r;
+        double m = dt * (e > 0 ? r : r * .5);
         p->play += e > m ? m : e < -m ? -m : e;
     }
     p->last = ms;
@@ -188,24 +268,23 @@ static int sm_get(SmP* p, double ms)
     }
     if (a < 0)
         a = b;
+    sm_speed(p, a);
     if (b < 0)
     {
-        int q = (a + SM_HIST - 1) % SM_HIST;
-        double over = at - p->hs[a].ts, g = p->hn > 1 ? p->hs[a].ts - p->hs[q].ts : 0;
+        double over = at - p->hs[a].ts;
+        if (over > 5000)
+            over = 5000;
         p->late++;
-        if (over > 60)
-            over = 60;
-        if (g > 2 && g < 120)
-        {
-            for (int j = 0; j < 3; j++)
-            {
-                sm_mix(&p->hs[q].v[j], &p->hs[a].v[j], 1, &p->cur[j]);
-                for (int c = 0; c < 3; c++)
-                    p->cur[j].t[c] += (p->hs[a].v[j].t[c] - p->hs[q].v[j].t[c]) * (float)(over / g) * .8f;
-            }
-            return 1;
-        }
+        float d = (float)(160 * (1 - exp(-over / 160)));
         memcpy(p->cur, p->hs[a].v, sizeof p->cur);
+        for (int j = 0; j < 3; j++)
+        {
+            p->cur[j].t[0] += p->hv[0] * d;
+            p->cur[j].t[1] += p->hv[1] * d;
+        }
+        float f = expf(-(float)over / 160);
+        for (int c = 0; c < 3; c++)
+            p->hv[c] *= f;
         return 1;
     }
     double g = p->hs[b].ts - p->hs[a].ts;
@@ -213,38 +292,68 @@ static int sm_get(SmP* p, double ms)
     k = k < 0 ? 0 : k > 1 ? 1 : k;
     for (int j = 0; j < 3; j++)
         sm_mix(&p->hs[a].v[j], &p->hs[b].v[j], k, &p->cur[j]);
+    if (g > 60)
+    {
+        int z = (b + 1) % SM_HIST, y = (a + SM_HIST - 1) % SM_HIST, hz = b != (p->hw + SM_HIST - 1) % SM_HIST,
+            hy = p->hn > 2 && a != (p->hw + SM_HIST - p->hn) % SM_HIST;
+        if (hy)
+        {
+            double g0 = p->hs[a].ts - p->hs[y].ts, g2 = hz ? p->hs[z].ts - p->hs[b].ts : 0;
+            if (g0 > 1 && g0 < 600)
+            {
+                float k2 = k * k, k3 = k2 * k, h1 = k3 - 2 * k2 + k, h2 = k3 - k2, o[3];
+                for (int c = 0; c < 3; c++)
+                {
+                    float s = (float)((p->hs[b].v[0].t[c] - p->hs[a].v[0].t[c]) / g),
+                          s0 = (float)((p->hs[a].v[0].t[c] - p->hs[y].v[0].t[c]) / g0),
+                          s2 = g2 > 1 && g2 < 600 ? (float)((p->hs[z].v[0].t[c] - p->hs[b].v[0].t[c]) / g2) : s, m0 = (s0 + s) * .5f,
+                          m1 = (s + s2) * .5f;
+                    o[c] = (float)g * ((m0 - s) * h1 + (m1 - s) * h2);
+                }
+                float l = v_len(o);
+                if (l < 60)
+                    for (int j = 0; j < 3; j++)
+                        for (int c = 0; c < 3; c++)
+                            p->cur[j].t[c] += o[c];
+            }
+        }
+    }
     return 0;
 }
 
 static void sm_play(SmP* p, double ms)
 {
-    float o[3];
+    float o[3], ov[3];
     memcpy(o, p->cur[0].t, 12);
+    memcpy(ov, p->hv, 12);
     double dt = ms - p->last;
-    int l = sm_get(p, ms);
-    if (p->was && !l)
+    int first = !p->play, l = sm_get(p, ms);
+    if (dt < 0)
+        dt = 0;
+    if (p->lost < 140)
+        p->lost = 140;
+    float k = expf(-(float)dt / p->lost);
+    if (!first && dt < 1000 && (p->mend || p->was != l))
     {
         float d = 0;
         for (int c = 0; c < 3; c++)
         {
-            p->fix[c] = o[c] - p->cur[0].t[c];
+            p->fix[c] = o[c] + ov[c] * (float)dt - p->cur[0].t[c];
             d += p->fix[c] * p->fix[c];
         }
-        if (d > 250.f * 250.f)
+        if (d > 700.f * 700.f)
             memset(p->fix, 0, 12);
+        else
+            p->lost = 140 + (sqrtf(d) < 300 ? sqrtf(d) : 300) * 1.4f;
     }
+    else
+        for (int c = 0; c < 3; c++)
+            p->fix[c] *= k;
+    p->mend = 0;
     p->was = l;
-    float k = expf(-(float)(dt > 0 ? dt : 0) / 110.f);
-    if (l)
-        k = 1;
     for (int c = 0; c < 3; c++)
-    {
-        p->fix[c] *= k;
-        if (l)
-            p->fix[c] = 0;
         for (int j = 0; j < 3; j++)
             p->cur[j].t[c] += p->fix[c];
-    }
 }
 
 static void sm_pose(SmP* p, const LARGE_INTEGER* now)
@@ -281,7 +390,7 @@ static void sm_pose(SmP* p, const LARGE_INTEGER* now)
         if (p->ok)
             p->gap = p->gap > 0 ? p->gap * .9 + (ms - was) * .1 : ms - was;
         p->t = *now;
-        sm_add_pose(p, ms);
+        sm_feed(p, p->raw, ms);
         p->ok = 1;
     }
     sm_play(p, ms);
@@ -334,6 +443,168 @@ static void sm_stamp(uint8_t* o)
     memcpy(c, &x, 4);
 }
 
+static int ps_spot(uint8_t* f, const char* n, uint32_t k)
+{
+    char a[80];
+    for (uint8_t* p = *(uint8_t**)(f + 0x50); !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
+        if (*(uint32_t*)(p + 0x2C) == k && !strcmp(cb_name(p + 0x10, a), n))
+            return *(int32_t*)(p + 0x4C);
+    return -1;
+}
+
+static void ps_say(uint8_t* o, uint8_t* me)
+{
+    static uint8_t* f;
+    static int fr, at[3], bad;
+    static float was;
+    static double t;
+    static uint32_t key;
+    static uint8_t* who;
+    static uint8_t seq;
+    if (bad > 3)
+        return;
+    uint8_t* g = de_method(o, "ExecuteUbergraph_BP_MPPlayerSync");
+    if (!g)
+        return;
+    if (g != f)
+    {
+        static const char* const n[3] = {"CallFunc_MakeTransform_ReturnValue", "CallFunc_SelectTransform_ReturnValue",
+                                         "CallFunc_SelectTransform_ReturnValue"};
+        static const uint32_t nr[3] = {5, 0, 2};
+        f = g;
+        fr = cb_prop(o, "UberGraphFrame");
+        for (int i = 0; i < 3; i++)
+            at[i] = ps_spot(g, n[i], nr[i]);
+        if (!fr || at[0] < 0 || at[1] < 0 || at[2] < 0)
+        {
+            bad = 9;
+            return;
+        }
+    }
+    uint8_t* m = *(uint8_t**)(o + fr);
+    if (!m || ((uintptr_t)m & 7) || (uintptr_t)m >> 47)
+        return;
+    ObT v[3];
+    for (int i = 0; i < 3; i++)
+        memcpy(&v[i], m + at[i], sizeof(ObT));
+    float x = v[0].s[0];
+    double now = sm_now();
+    if (x == was || !(x > 1 && x < 1.0625f) || now - t < 27)
+        return;
+    float* z = wa_loc(me);
+    if (!z || fabsf(v[0].t[0] - z[0]) + fabsf(v[0].t[1] - z[1]) + fabsf(v[0].t[2] - z[2]) > 1200)
+        return;
+    if (who != me || !key)
+    {
+        char n[40];
+        if (!de_pawn_name(me, n))
+            return;
+        who = me;
+        key = ps_key(n);
+    }
+    was = x;
+    t = now;
+    EvPs e;
+    memset(&e, 0, sizeof e);
+    e.kind = 10;
+    e.seq = seq++;
+    e.key = key;
+    e.x = x;
+    memcpy(e.h, v[0].t, 12);
+    for (int i = 0; i < 3; i++)
+    {
+        float l = 0;
+        for (int c = 0; c < 4; c++)
+            l += v[i].q[c] * v[i].q[c];
+        if (!(l > .5f && l < 2))
+            return;
+        for (int c = 0; c < 4; c++)
+            e.q[i][c] = (int16_t)(v[i].q[c] / sqrtf(l) * 32000);
+    }
+    for (int i = 0; i < 2; i++)
+        for (int c = 0; c < 3; c++)
+        {
+            float d = (v[i + 1].t[c] - v[0].t[c]) * 50;
+            if (!(fabsf(d) < 32000))
+                return;
+            e.d[i][c] = (int16_t)d;
+        }
+    LONG h = ps_oh;
+    if (h - ps_ot >= 8)
+        return;
+    ps_out[h & 7] = e;
+    InterlockedIncrement(&ps_oh);
+}
+
+static DWORD ps_any;
+
+static int ps_live(uint8_t* o, int own)
+{
+    DWORD now = GetTickCount();
+    if (own)
+        return ps_any && now - ps_any < 4000;
+    for (int i = 0; i < 8; i++)
+        if (sm_p[i].o == o)
+            return sm_p[i].line && now - sm_p[i].line < 4000;
+    return 0;
+}
+
+static void ps_hear(void)
+{
+    static DWORD kt, lt;
+    DWORD now = GetTickCount();
+    if (now - kt > 700)
+    {
+        kt = now;
+        for (int i = 0; i < 8; i++)
+        {
+            char n[40];
+            SmP* p = &sm_p[i];
+            uint8_t* pw = p->o && obj_alive(p->o) ? de_member(p->o, "OwnerChar") : NULL;
+            p->key = pw && obj_alive(pw) && de_pawn_name(pw, n) ? ps_key(n) : 0;
+        }
+    }
+    for (int k = 0; ps_it < ps_ih && k < PS_Q; k++)
+    {
+        EvPs e = ps_in[ps_it & (PS_Q - 1)].p;
+        double ms = ps_in[ps_it & (PS_Q - 1)].t.QuadPart * 1000. / sm_f.QuadPart;
+        InterlockedIncrement(&ps_it);
+        SmP* p = NULL;
+        for (int i = 0; i < 8 && !p; i++)
+            if (sm_p[i].key && sm_p[i].key == e.key && sm_p[i].ok)
+                p = &sm_p[i];
+        if (!p)
+            continue;
+        p->line = ps_any = now;
+        ObT v[3];
+        memset(v, 0, sizeof v);
+        for (int i = 0; i < 3; i++)
+        {
+            for (int c = 0; c < 4; c++)
+                v[i].q[c] = e.q[i][c] / 32000.f;
+            for (int c = 0; c < 3; c++)
+            {
+                v[i].t[c] = e.h[c] + (i ? e.d[i - 1][c] * .02f : 0);
+                v[i].s[c] = 1;
+            }
+            float l = 0;
+            for (int c = 0; c < 4; c++)
+                l += v[i].q[c] * v[i].q[c];
+            l = l > .1f ? 1 / sqrtf(l) : 0;
+            for (int c = 0; c < 4; c++)
+                v[i].q[c] *= l;
+            if (!l)
+                v[i].q[3] = 1;
+        }
+        v[0].s[0] = e.x;
+        sm_feed(p, v, ms);
+    }
+    if (now - lt > 20000)
+    {
+        lt = now;
+    }
+}
+
 static void sm_raw(void)
 {
     for (int i = 0; i < 8; i++)
@@ -360,11 +631,25 @@ static int h_NetSend(void* s, float dt)
 {
     if (g_hosting && !g_solo)
         sm_raw();
-    return o_NetSend(s, dt);
+    LARGE_INTEGER a, b, f;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&a);
+    int r = o_NetSend(s, dt);
+    QueryPerformanceCounter(&b);
+    double m = (b.QuadPart - a.QuadPart) * 1000. / f.QuadPart;
+    pl_net += m;
+    if (m > pl_nett)
+        pl_nett = m;
+    return r;
 }
+
+static void sm_vel_hook(void);
+static void mt_hook(void);
 
 static void sm_hook(void)
 {
+    sm_vel_hook();
+    mt_hook();
     static const uint8_t p[19] = {0x40, 0x55, 0x53, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0xE0, 0xFD,
                                   0xFF, 0xFF, 0x48, 0x81, 0xEC, 0x20, 0x03, 0x00, 0x00};
     hook_fn("NetSend", 0x40FEF40, p, 19, (void*)h_NetSend, (void**)&o_NetSend);
@@ -394,13 +679,196 @@ static int sm_shown(uint8_t* c, int d)
     return 0;
 }
 
+static struct
+{
+    uint8_t *a, *c[64];
+    uint64_t id, ci[64];
+    int n;
+} ih[96];
+
+static int ih_at;
+
+static int ih_find(uint8_t* a)
+{
+    for (int i = 0; i < 96; i++)
+        if (ih[i].a == a)
+        {
+            if (ih[i].id == sm_id(a))
+                return i;
+            ih[i].a = NULL;
+            ih[i].n = 0;
+        }
+    return -1;
+}
+
+static void ih_note(uint8_t* c, int e, int d)
+{
+    static int hb, ca;
+    if (!hb)
+    {
+        hb = ob_byte(c, "bHiddenInGame");
+        ca = cb_prop(c, "AttachChildren");
+        if (hb < 0)
+            hb = 0;
+    }
+    if (!hb || !ca || d > 12)
+        return;
+    if (!ob_bool(c, hb) && ih[e].n < 64)
+    {
+        int k = 0;
+        while (k < ih[e].n && ih[e].c[k] != c)
+            k++;
+        if (k == ih[e].n)
+        {
+            ih[e].ci[k] = sm_id(c);
+            ih[e].c[ih[e].n++] = c;
+        }
+    }
+    uint8_t** l = *(uint8_t***)(c + ca);
+    int n = *(int32_t*)(c + ca + 8);
+    for (int i = 0; l && i < n && i < 200; i++)
+        if (l[i] && obj_alive(l[i]))
+            ih_note(l[i], e, d + 1);
+}
+
+static void ih_bare(uint8_t* c, int d)
+{
+    int ca = cb_prop(c, "AttachChildren");
+    if (!ca || d > 12)
+        return;
+    char n[90];
+    cb_name(c, n);
+    uint8_t p[16] = {0};
+    if (!cb_is(c, "ShapeComponent") && !strstr(n, "Grip") && !strstr(n, "Highlight"))
+        de_call(c, "SetHiddenInGame", p);
+    uint8_t** l = *(uint8_t***)(c + ca);
+    int m = *(int32_t*)(c + ca + 8);
+    for (int i = 0; l && i < m && i < 200; i++)
+        if (l[i] && obj_alive(l[i]))
+            ih_bare(l[i], d + 1);
+}
+
 static void sm_hide(uint8_t* a)
 {
     uint8_t* r = *(uint8_t**)(a + 0x138);
     if (!r || !obj_alive(r) || !sm_shown(r, 0))
         return;
+    int e = ih_find(a);
+    if (e < 0)
+    {
+        for (int i = 0; i < 96 && e < 0; i++)
+            if (!ih[i].a || !obj_alive(ih[i].a))
+                e = i;
+        if (e < 0)
+            e = ih_at++ % 96;
+        ih[e].a = a;
+        ih[e].id = sm_id(a);
+        ih[e].n = 0;
+    }
+    ih_note(r, e, 0);
     uint8_t p[16] = {1, 1};
     de_call(r, "SetHiddenInGame", p);
+}
+
+static void sm_show(uint8_t* a)
+{
+    uint8_t* r = *(uint8_t**)(a + 0x138);
+    if (!r || !obj_alive(r))
+        return;
+    int e = ih_find(a);
+    if (e < 0)
+    {
+        ih_bare(r, 0);
+        return;
+    }
+    for (int i = 0; i < ih[e].n; i++)
+        if (ih[e].c[i] && obj_alive(ih[e].c[i]) && sm_id(ih[e].c[i]) == ih[e].ci[i])
+        {
+            uint8_t p[16] = {0};
+            de_call(ih[e].c[i], "SetHiddenInGame", p);
+        }
+    ih[e].a = NULL;
+    ih[e].n = 0;
+    for (int i = 0; i < 96; i++)
+    {
+        uint8_t* b = ih[i].a;
+        if (!b || b == a || !obj_alive(b) || ih_find(b) != i)
+            continue;
+        uint8_t* c = *(uint8_t**)(b + 0x138);
+        for (int k = 0; c && obj_alive(c) && k < 6; k++)
+        {
+            if (*(uint8_t**)(c + 0x20) == a)
+            {
+                sm_show(b);
+                break;
+            }
+            c = de_member(c, "AttachParent");
+        }
+    }
+}
+
+static int sm_worn(uint8_t* a, uint8_t* pw)
+{
+    uint8_t* c = *(uint8_t**)(a + 0x138);
+    for (int i = 0; c && obj_alive(c) && i < 8; i++)
+    {
+        uint8_t* o = *(uint8_t**)(c + 0x20);
+        if (o == pw)
+            return 1;
+        if (o && o != a && obj_alive(o) && cb_is(o, "TWDPlayerInventorySlot"))
+            return 1;
+        c = de_member(c, "AttachParent");
+    }
+    return 0;
+}
+
+static void sm_held(uint8_t* o, uint8_t* pw, uint8_t** had)
+{
+    static int il, ir;
+    if (!ir)
+    {
+        il = cb_prop(o, "ItemL");
+        ir = cb_prop(o, "ItemR");
+        if (!il || !ir)
+        {
+            ir = 0;
+            return;
+        }
+    }
+    uint8_t* it[2] = {*(uint8_t**)(o + il), *(uint8_t**)(o + ir)};
+    for (int i = 0; i < 2; i++)
+    {
+        uint8_t* w = had[i];
+        if (!w || w == it[0] || w == it[1])
+            continue;
+        if (obj_alive(w) && !sm_worn(w, pw))
+            sm_show(w);
+        had[i] = NULL;
+    }
+    for (int i = 0; i < 2; i++)
+    {
+        if (it[i] && !obj_alive(it[i]))
+            it[i] = NULL;
+        if (it[i] != had[i])
+        {
+            had[i] = it[i];
+            if (it[i] && cb_held_by(it[i]) != gu_pawn())
+                sm_hide(it[i]);
+        }
+    }
+}
+
+static void sm_mine(uint8_t* me)
+{
+    for (int i = 0; i < 96; i++)
+        if (ih[i].a && obj_alive(ih[i].a) && ih_find(ih[i].a) == i && cb_held_by(ih[i].a) == me)
+        {
+            static int said;
+            char n[80];
+            if (said++ < 10)
+                cb_name(*(uint8_t**)(ih[i].a + 0x10), n);
+            sm_show(ih[i].a);
+        }
 }
 
 typedef struct
@@ -482,6 +950,17 @@ static int sm_patch(uint8_t* o)
     if (memcmp(s + 7090, end, 5) || s[3768] != 0x0F || s[7095] != 0x04)
     {
         return 2;
+    }
+    static const int hs[5][2] = {{2319, 2353}, {2531, 2565}, {2922, 2956}, {3134, 3168}, {3734, 3768}};
+    for (int i = 1; i < 5; i++)
+        if (s[hs[i][0]] != s[hs[0][0]])
+        {
+            return 2;
+        }
+    for (int i = 0; i < 5; i++)
+    {
+        s[hs[i][0]] = 6;
+        memcpy(s + hs[i][0] + 1, &hs[i][1], 4);
     }
     memcpy(s + 3768, go, 5);
     for (int i = 0; i < 2; i++)
@@ -985,10 +1464,20 @@ static void sm_body(SmP* p)
     uint8_t* ms = de_member(pw, "Mesh");
     if (!ms || !obj_alive(ms))
         return;
-    if (sm_walk < 0)
-        sm_walk = sm_feet(p->o);
+    {
+        static uint8_t* bc;
+        static uint64_t bi;
+        uint8_t* k = *(uint8_t**)(p->o + 0x10);
+        if (sm_walk < 0 || k != bc || sm_id(k) != bi)
+        {
+            bc = k;
+            bi = sm_id(k);
+            sm_walk = sm_feet(p->o);
+        }
+    }
     if (!sm_walk)
         return;
+    p->pw = pw;
     if (!mv)
     {
         mv = ob_fn(av, "K2_SetWorldLocationAndRotation");
@@ -1003,8 +1492,9 @@ static void sm_body(SmP* p)
         mt = ob_at(mv, "bTeleport");
     }
     LARGE_INTEGER now;
-    QueryPerformanceCounter(&now);
-    float dt = p->stand ? (float)((now.QuadPart - p->bt.QuadPart) / (double)sm_f.QuadPart) : 1;
+    sm_clock(&now);
+    float dt = p->stand ? (float)((now.QuadPart - p->bt.QuadPart) / (double)sm_f.QuadPart) : 1, rdt = dt, was[2] = {p->at[0], p->at[1]};
+    int stood = p->stand;
     p->bt = now;
     if (dt > .2f)
         dt = 1;
@@ -1013,35 +1503,36 @@ static void sm_body(SmP* p)
     o_PE(ms, gr, r);
     q[0] = l[0] - h[0];
     q[1] = l[1] - h[1];
-    int off = !p->ok || fabsf(q[0]) + fabsf(q[1]) > 150 || tg_dead(pw);
-    if (off || !p->stand)
-    {
-        p->off[0] = -q[0];
-        p->off[1] = -q[1];
-        memcpy(p->rot, r, 12);
-        memcpy(p->at, l, 12);
-        p->walk = 0;
-    }
     uint8_t v[64] = {0};
     de_call(pw, "GetVelocity", v);
-    float *u = (float*)v, sp = sqrtf(u[0] * u[0] + u[1] * u[1]), g = 1 - expf(-dt * 15);
+    float *u = (float*)v, sp = sqrtf(u[0] * u[0] + u[1] * u[1]), hs = sqrtf(p->hv[0] * p->hv[0] + p->hv[1] * p->hv[1]) * 1000,
+          g = 1 - expf(-dt * 15), d = sqrtf(q[0] * q[0] + q[1] * q[1]);
+    int go = sp > 25 || hs > 40;
+    p->calm = go ? 0 : p->calm + dt;
+    p->away = d > 220 && !go ? p->away + dt : 0;
+    int off = !p->ok || tg_dead(pw) || p->away > 1.5f || d > 1500;
     for (int i = 0; i < 3; i++)
     {
-        p->rot[i] = sm_yaw(p->rot[i] + sm_yaw(r[i] - p->rot[i]) * g);
+        p->rot[i] = p->stand && !off ? sm_yaw(p->rot[i] + sm_yaw(r[i] - p->rot[i]) * g) : r[i];
         if (i == 2)
-            p->at[i] += (l[i] - p->at[i]) * g;
+            p->at[i] = p->stand && !off && fabsf(l[i] - p->at[i]) < 250 ? p->at[i] + (l[i] - p->at[i]) * g : l[i];
     }
+    float cs = cosf(p->rot[1] * .0174533f), sn = sinf(p->rot[1] * .0174533f), lo[2] = {-q[0] * cs - q[1] * sn, q[0] * sn - q[1] * cs};
+    if (!p->stand && !off)
+        for (int i = 0; i < 2; i++)
+            p->off[i] = d < 60 ? lo[i] : 0;
+    if (p->calm > .7f && d < 90)
+        for (int i = 0; i < 2; i++)
+            p->off[i] += (lo[i] - p->off[i]) * (1 - expf(-dt / .35f));
     p->stand = 1;
-    int go = !off && sp > 25;
-    p->walk += ((go ? 1.f : 0.f) - p->walk) * (1 - expf(-dt / (go ? .06f : .25f)));
+    p->walk += ((go && !off ? 1.f : 0.f) - p->walk) * (1 - expf(-dt / (go ? .06f : .25f)));
     if (off)
         p->walk = 0;
-    float k = 1 - expf(-dt / (go ? 1.2f : .2f));
+    float wo[2] = {p->off[0] * cs - p->off[1] * sn, p->off[0] * sn + p->off[1] * cs};
     for (int i = 0; i < 2; i++)
     {
-        p->off[i] += (h[i] - l[i] - p->off[i]) * k;
         p->by[i] = 0;
-        p->at[i] = h[i] - p->off[i];
+        p->at[i] = off ? l[i] : h[i] - wo[i];
     }
     uint8_t b[512] = {0};
     memcpy(b + ml, p->at, 12);
@@ -1049,11 +1540,216 @@ static void sm_body(SmP* p)
     b[mt] = 1;
     o_PE(av, mv, b);
     sm_put(p);
+    if (off || !stood || rdt > .5f || rdt <= 0)
+    {
+        p->vel[0] = p->vel[1] = p->vsum[0] = p->vsum[1] = p->vdt = 0;
+        return;
+    }
+    p->vdt += rdt;
+    for (int i = 0; i < 2; i++)
+        p->vsum[i] += p->at[i] - was[i];
+    if (p->vdt < .05f)
+        return;
+    float vk = 1 - expf(-p->vdt / .09f);
+    for (int i = 0; i < 2; i++)
+    {
+        p->vel[i] += (p->vsum[i] / p->vdt - p->vel[i]) * vk;
+        p->vsum[i] = 0;
+    }
+    p->vdt = 0;
+}
+
+static uint8_t *sm_tk, *sm_an;
+static int sm_ac;
+
+static void sm_keep(uint8_t* o, uint8_t* pw)
+{
+    uint8_t *f = de_method(o, "ReceiveTick"), *av = de_member(o, "Avatar"), *ms = de_member(pw, "Mesh"),
+            *ai = av && obj_alive(av) ? sm_obj(av, "GetAnimInstance") : NULL, *g = ai ? de_method(ai, "BlueprintUpdateAnimation") : NULL;
+    if (f && f != sm_tk)
+    {
+        sm_tk = f;
+    }
+    if (g && g != sm_an)
+    {
+        sm_an = g;
+    }
+    static int vt, pa, no;
+    for (int k = 0; k < 2; k++)
+    {
+        uint8_t* m = k ? av : ms;
+        if (!m || !obj_alive(m))
+            continue;
+        if (!vt)
+        {
+            vt = cb_prop(m, "VisibilityBasedAnimTickOption");
+            pa = ob_byte(m, "bPauseAnims");
+            no = ob_byte(m, "bNoSkeletonUpdate");
+        }
+        int bad = 0;
+        if (vt && m[vt] != 0)
+        {
+            bad = 1 + m[vt];
+            m[vt] = 0;
+        }
+        if (pa > 0 && ob_bool(m, pa))
+        {
+            bad |= 16;
+            m[pa >> 8] &= (uint8_t) ~(pa & 255);
+        }
+        if (no > 0 && ob_bool(m, no))
+        {
+            bad |= 32;
+            m[no >> 8] &= (uint8_t) ~(no & 255);
+        }
+        uint8_t q[16] = {0};
+        if (de_call(m, "IsComponentTickEnabled", q) && !q[0])
+        {
+            bad |= 64;
+            memset(q, 0, 16);
+            q[0] = 1;
+            de_call(m, "SetComponentTickEnabled", q);
+        }
+        static int said;
+    }
+}
+
+static float* (*o_AnVel)(uint8_t*, float*, uint8_t*);
+
+static float* h_AnVel(uint8_t* an, float* out, uint8_t* who)
+{
+    float* r = o_AnVel(an, out, who);
+    if (!sm_live || !who || GetCurrentThreadId() != g_main_tid)
+        return r;
+    for (int i = 0; i < 8; i++)
+    {
+        SmP* p = &sm_p[i];
+        if (p->pw != who || !p->o || !p->stand)
+            continue;
+        float sp = sqrtf(p->vel[0] * p->vel[0] + p->vel[1] * p->vel[1]);
+        if (sp < 22)
+        {
+            r[0] = r[1] = 0;
+            return r;
+        }
+        r[0] = p->vel[0];
+        r[1] = p->vel[1];
+        uint8_t* mv = de_member(who, "CharacterMovement");
+        if (mv && !sm_ac)
+            sm_ac = cb_prop(mv, "Acceleration");
+        if (g_client && mv && sm_ac)
+        {
+            float* a = (float*)(mv + sm_ac);
+            a[0] = r[0] / sp * 500;
+            a[1] = r[1] / sp * 500;
+            a[2] = 0;
+        }
+        return r;
+    }
+    return r;
+}
+
+static void sm_vel_hook(void)
+{
+    static const uint8_t p[15] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x49, 0x8B, 0x00, 0x49, 0x8B, 0xC8, 0x48, 0x8B, 0xDA};
+    hook_fn("OtherPlayersWalk", 0x1F5E530, p, 15, (void*)h_AnVel, (void**)&o_AnVel);
+}
+
+static void sm_hold(void)
+{
+    sm_clk = 0;
+    sm_end = GetTickCount();
+    static uint8_t* mv;
+    static int ml, mr, mt;
+    for (int i = 0; i < 8; i++)
+    {
+        SmP* p = &sm_p[i];
+        if (!p->o || !p->ok || !p->stand || !obj_alive(p->o) || sm_walk <= 0)
+            continue;
+        uint8_t* av = de_member(p->o, "Avatar");
+        if (!av || !obj_alive(av))
+            continue;
+        float l[3];
+        fo_spot(av, l);
+        if (hn_gap(l, p->at) < .05f)
+            continue;
+        if (!mv)
+        {
+            mv = ob_fn(av, "K2_SetWorldLocationAndRotation");
+            if (!mv)
+                return;
+            ml = ob_at(mv, "NewLocation");
+            mr = ob_at(mv, "NewRotation");
+            mt = ob_at(mv, "bTeleport");
+        }
+        uint8_t b[512] = {0};
+        memcpy(b + ml, p->at, 12);
+        memcpy(b + mr, p->rot, 12);
+        b[mt] = 1;
+        o_PE(av, mv, b);
+    }
+}
+
+static void sm_tall(SmP* p)
+{
+    uint8_t* pw = de_member(p->o, "OwnerChar");
+    uint8_t* ms = pw && obj_alive(pw) ? de_member(pw, "Mesh") : NULL;
+    ObT h;
+    if (!ms || !obj_alive(ms) || tg_dead(pw) || !ob_sock_w(ms, gu_name("head"), &h))
+        return;
+    LARGE_INTEGER n;
+    QueryPerformanceCounter(&n);
+    float dt = p->tt.QuadPart ? (float)((n.QuadPart - p->tt.QuadPart) / (double)sm_f.QuadPart) : 1;
+    p->tt = n;
+    if (dt > .2f)
+        dt = .2f;
+    float d = p->cur[0].t[2] - h.t[2], e = d - p->tall;
+    p->low = e;
+    if (fabsf(d) > 130)
+        return;
+    if (p->seen < 30)
+    {
+        p->tall = p->seen && e < 0 ? p->tall : d;
+        p->seen++;
+    }
+    else
+    {
+        p->sat = e < -14 ? p->sat + dt : 0;
+        if (e > 6)
+            p->sure = 0;
+        else if (e > -14)
+            p->sure += dt;
+        p->tall += e * (e > 0                               ? 1 - expf(-dt / .5f)
+                        : e > -14                           ? 1 - expf(-dt / 3)
+                        : p->sat > (p->sure > 20 ? 900 : 6) ? 1 - expf(-dt / 4)
+                                                            : 0);
+    }
+    float v = p->tall < -45 ? -45 : p->tall > 45 ? 45 : p->tall;
+    p->lift = 5 - v;
 }
 
 static void sm_see(uint8_t* o, uint8_t* f)
 {
-    static uint8_t *tk, *an;
+    {
+        static uint8_t *cf, *cm;
+        static DWORD ct;
+        DWORD n = GetTickCount();
+        if (n - ct > 500)
+        {
+            ct = n;
+            uint8_t* pc = gu_pc();
+            cm = pc && obj_alive(pc) ? de_member(pc, "PlayerCameraManager") : NULL;
+            uint8_t* g = cm && obj_alive(cm) ? de_method(cm, "BlueprintUpdateCamera") : NULL;
+            cf = g;
+        }
+        if (cf && f == cf && o == cm)
+        {
+            static int once;
+            sm_hold();
+            return;
+        }
+    }
+    uint8_t *tk = sm_tk, *an = sm_an;
     static int in;
     if (in)
         return;
@@ -1065,46 +1761,43 @@ static void sm_see(uint8_t* o, uint8_t* f)
             if (sm_p[i].o == o)
             {
                 hit = f == tk && tk ? 2 : 0;
-                if (!tk)
-                {
-                    char n[80];
-                    if (!strcmp(cb_name(f, n), "ReceiveTick"))
-                    {
-                        tk = f;
-                        hit = 2;
-                    }
-                }
                 break;
             }
     if (!hit)
         return;
     in = 1;
+    LARGE_INTEGER mx0, mx1;
+    QueryPerformanceCounter(&mx0);
     for (int i = 0; i < 8; i++)
     {
         SmP* p = &sm_p[i];
         if (!p->ok || !p->o || hit == 2 && p->o != o || !obj_alive(p->o))
             continue;
-        if (!an)
-        {
-            uint8_t* av = de_member(p->o, "Avatar");
-            uint8_t* ai = av && obj_alive(av) ? sm_obj(av, "GetAnimInstance") : NULL;
-            if (ai)
-                an = de_method(ai, "BlueprintUpdateAnimation");
-        }
         int d = 0;
         for (int j = 0; j < 3; j++)
             if (memcmp(p->o + sm_off[j], &p->put[j], 28))
                 d = 1;
-        if (d)
+        if (d || hit == 2)
         {
             LARGE_INTEGER n;
-            QueryPerformanceCounter(&n);
+            sm_clock(&n);
             sm_pose(p, &n);
         }
         if (hit == 2)
+        {
+            sm_tall(p);
             sm_body(p);
+        }
+        else
+        {
+            uint8_t* av = de_member(p->o, "Avatar");
+            if (av && obj_alive(av) && de_member(av, "AnimScriptInstance") == o)
+                sm_body(p);
+        }
     }
     in = 0;
+    QueryPerformanceCounter(&mx1);
+    g_mod_x += mx1.QuadPart - mx0.QuadPart;
 }
 
 static int sm_dis;
@@ -1122,10 +1815,11 @@ static void sm_tick(void)
     if (!sm_f.QuadPart)
         QueryPerformanceFrequency(&sm_f);
     LARGE_INTEGER now;
-    QueryPerformanceCounter(&now);
+    sm_clock(&now);
     DWORD ms = GetTickCount();
     cl_tick(me);
     sm_live = 1;
+    ps_hear();
     for (int i = 0; i < g_skn[SK_SYNC]; i++)
     {
         uint8_t* o = g_sk[SK_SYNC][i];
@@ -1133,6 +1827,7 @@ static void sm_tick(void)
             continue;
         if (de_member(o, "Owner") == gu_pc())
         {
+            ps_say(o, me);
             sm_stamp(o);
             sm_carry(o, me);
             continue;
@@ -1156,6 +1851,15 @@ static void sm_tick(void)
         SmP* p = sm_slot(o);
         if (!p)
             continue;
+        {
+            static DWORD kt[8];
+            int e = (int)(p - sm_p);
+            if (ms - kt[e] > 400)
+            {
+                kt[e] = ms;
+                sm_keep(o, pw);
+            }
+        }
         if (!p->tick)
         {
             p->tick = sm_patch(o);
@@ -1170,10 +1874,16 @@ static void sm_tick(void)
             sm_pose(p, &now);
         if (g_hosting && p->tick == 1)
             sm_real(p);
+        if (p->tick == 1)
+            sm_held(o, pw, p->had);
         if (p->tick == 1 && ms - p->hide >= 70)
         {
             p->hide = ms;
             sm_cover(o, pw, me);
+            for (int j = 0; j < 2; j++)
+                if (p->had[j] && obj_alive(p->had[j]) && cb_held_by(p->had[j]) != me)
+                    sm_hide(p->had[j]);
+            sm_mine(me);
         }
     }
 }

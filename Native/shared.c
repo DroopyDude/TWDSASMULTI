@@ -22,6 +22,18 @@ static uint8_t* sh_world;
 static DWORD sh_from;
 static int sh_slot = -1;
 
+static struct
+{
+    char c[64];
+    int lvl;
+} up_t[12];
+
+static int up_n;
+static uint8_t* up_world;
+static DWORD up_from;
+static uint8_t* up_o[12];
+static int up_on;
+
 static int sh_count(uint8_t* o)
 {
     uint8_t r[32] = {0};
@@ -363,6 +375,23 @@ static void sh_give(uint8_t** l, int k, uint8_t* me)
     }
 }
 
+static void sh_fresh(void)
+{
+    static int was = -1;
+    uint8_t* me = gu_pawn();
+    char a[80];
+    int r = g_solo ? 3 : g_hosting ? 1 : g_client ? 2 : 0;
+    if (me && cb_names && strstr(cb_name(actor_world(me), a), "FrontEnd"))
+        r = 4;
+    if (r == was)
+        return;
+    was = r;
+    sh_n = sh_in = sh_wn = 0;
+    sh_world = NULL;
+    up_n = up_on = 0;
+    up_world = NULL;
+}
+
 static void sh_tick(void)
 {
     static DWORD t;
@@ -370,6 +399,7 @@ static void sh_tick(void)
     if (now - t < 150)
         return;
     t = now;
+    sh_fresh();
     uint8_t* me = gu_pawn();
     if (!g_hosting || g_solo || !cb_names || !me)
         return;
@@ -377,7 +407,7 @@ static void sh_tick(void)
     if (sh_slot != g_slot)
     {
         sh_slot = g_slot;
-        sh_n = 0;
+        sh_n = sh_in = 0;
     }
     if (w != sh_world)
     {
@@ -454,16 +484,6 @@ static void sh_tick(void)
     }
 }
 
-static struct
-{
-    char c[64];
-    int lvl;
-} up_t[12];
-
-static int up_n;
-static uint8_t* up_world;
-static DWORD up_from;
-
 static int up_find(const char* c)
 {
     for (int i = 0; i < up_n; i++)
@@ -471,9 +491,6 @@ static int up_find(const char* c)
             return i;
     return -1;
 }
-
-static uint8_t* up_o[12];
-static int up_on;
 
 static void up_scan(void)
 {
@@ -522,7 +539,7 @@ static void up_apply(uint8_t* o, int lvl)
     int nn = *(int32_t*)(g_base + 0x69D50A4);
     uint8_t* w = actor_world(gu_pawn());
     static int off;
-    for (int i = 0; i < nn; i++)
+    for (int i = cx_at(CX("TWDCraftingTable", 1), 0); i < nn; i = cx_at(CX("TWDCraftingTable", 1), i + 1))
     {
         uint8_t* q = ch[i >> 16];
         uint8_t* a = q ? *(uint8_t**)(q + (size_t)(i & 0xFFFF) * 0x18) : NULL;
@@ -548,7 +565,7 @@ static void up_tick(void)
     {
         up_world = w;
         up_from = now;
-        up_on = 0;
+        up_on = up_n = 0;
         return;
     }
     if (now - up_from < 10000)

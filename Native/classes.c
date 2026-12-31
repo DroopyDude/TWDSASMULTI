@@ -1,29 +1,35 @@
 // TWDSASMULTI Source Code. If you wish to sample or use this code in general, you must abide by the GPL-3.0 License rules stated on the provided License.txt, which can be found on the TWDSASMULTI Github page.
 
 #define CX_SLOTS 2200000
-#define CX_KINDS 20000
-#define CX_LISTS 128
+#define CX_KINDS 40000
+#define CX_LISTS 1024
+#define CX_HASH 131072
 
 typedef struct
 {
     char name[120];
     int mode, gen;
     uint8_t m[CX_KINDS];
+    int *ix, nx, cap, made;
+    uint32_t seq;
 } CxF;
 
 static uint16_t cx_id[CX_SLOTS];
 static uint8_t* cx_cls[CX_KINDS];
 static uint64_t cx_nm[CX_KINDS];
-static uint16_t cx_hash[32768];
+static uint16_t cx_hash[CX_HASH];
 static int cx_n = 1, cx_gen = 1;
 static CxF* cx_l[CX_LISTS];
 static int cx_ln;
+#define CX_LOG 65536
+static int cx_log[CX_LOG], cx_top;
+static uint32_t cx_seq;
 
 static int cx_kind(uint8_t* c)
 {
-    unsigned h = (unsigned)(((uintptr_t)c >> 4) * 2654435761u >> 17) & 32767;
+    unsigned h = (unsigned)(((uintptr_t)c >> 4) * 2654435761u >> 15) & (CX_HASH - 1);
     uint64_t nm = *(uint64_t*)(c + 0x18);
-    for (int k = 0; k < 64; k++, h = (h + 1) & 32767)
+    for (int k = 0; k < 64; k++, h = (h + 1) & (CX_HASH - 1))
     {
         int id = cx_hash[h];
         if (!id)
@@ -34,6 +40,7 @@ static int cx_kind(uint8_t* c)
                 memset(cx_hash, 0, sizeof cx_hash);
                 cx_n = 1;
                 cx_gen++;
+                cx_top = 0;
                 return 0;
             }
             id = cx_n++;
@@ -84,45 +91,180 @@ static int cx_fits(CxF* f, uint8_t* o)
     return 0;
 }
 
+static void cx_set(int i, int id)
+{
+    if (cx_id[i] == id)
+        return;
+    cx_id[i] = (uint16_t)id;
+    if (id)
+        cx_log[cx_seq++ & (CX_LOG - 1)] = i;
+}
+
+static uint8_t* cx_obj(uint8_t** ch, int i)
+{
+    uint8_t* k = ch[i >> 16];
+    return k ? *(uint8_t**)(k + (size_t)(i & 0xFFFF) * 0x18) : NULL;
+}
+
+static int cx_low(CxF* f, int i)
+{
+    int a = 0, b = f->nx;
+    while (a < b)
+    {
+        int m = (a + b) >> 1;
+        if (f->ix[m] < i)
+            a = m + 1;
+        else
+            b = m;
+    }
+    return a;
+}
+
+static int cx_want(CxF* f, uint8_t** ch, int i)
+{
+    int id = cx_id[i];
+    if (!id || f->m[id] == 2)
+        return 0;
+    if (f->m[id] == 1)
+        return 1;
+    uint8_t* o = cx_obj(ch, i);
+    uint8_t* c = o ? *(uint8_t**)(o + 0x10) : NULL;
+    if (!c || cx_cls[id] != c)
+        return 1;
+    f->m[id] = cx_fits(f, o) ? 1 : 2;
+    return f->m[id] == 1;
+}
+
+static int cx_room(CxF* f, int n)
+{
+    if (n <= f->cap)
+        return 1;
+    int c = f->cap ? f->cap : 64;
+    while (c < n)
+        c *= 2;
+    int* q = (int*)realloc(f->ix, (size_t)c * sizeof *q);
+    if (!q)
+        return 0;
+    f->ix = q;
+    f->cap = c;
+    return 1;
+}
+
+static int cx_cmp(const void* a, const void* b)
+{
+    return *(const int*)a - *(const int*)b;
+}
+
+static void cx_sync(CxF* f, uint8_t** ch, int n)
+{
+    static int add[CX_LOG];
+    if (cx_top > n)
+        cx_top = n;
+    for (; cx_top < n && cx_top < CX_SLOTS; cx_top++)
+    {
+        uint8_t* o = cx_obj(ch, cx_top);
+        uint8_t* c = o ? *(uint8_t**)(o + 0x10) : NULL;
+        if (c)
+            cx_set(cx_top, cx_kind(c));
+    }
+    if (f->gen != cx_gen)
+    {
+        memset(f->m, 0, sizeof f->m);
+        f->gen = cx_gen;
+        f->made = 0;
+    }
+    if (f->made && f->seq == cx_seq)
+        return;
+    if (!f->made || cx_seq - f->seq > CX_LOG / 2)
+    {
+        f->nx = 0;
+        f->made = 1;
+        f->seq = cx_seq;
+        for (int i = 0; i < cx_top; i++)
+            if (cx_want(f, ch, i))
+            {
+                if (!cx_room(f, f->nx + 1))
+                {
+                    f->made = 0;
+                    return;
+                }
+                f->ix[f->nx++] = i;
+            }
+        return;
+    }
+    int m = 0;
+    for (; f->seq != cx_seq; f->seq++)
+    {
+        int i = cx_log[f->seq & (CX_LOG - 1)];
+        if (!cx_want(f, ch, i))
+            continue;
+        int at = cx_low(f, i);
+        if (at == f->nx || f->ix[at] != i)
+            add[m++] = i;
+    }
+    if (!m)
+        return;
+    if (m > 1)
+    {
+        qsort(add, (size_t)m, sizeof *add, cx_cmp);
+        int k = 1;
+        for (int i = 1; i < m; i++)
+            if (add[i] != add[k - 1])
+                add[k++] = add[i];
+        m = k;
+    }
+    if (!cx_room(f, f->nx + m))
+    {
+        f->made = 0;
+        return;
+    }
+    int a = f->nx - 1, b = m - 1, w = f->nx + m - 1;
+    while (b >= 0)
+        f->ix[w--] = a >= 0 && f->ix[a] > add[b] ? f->ix[a--] : add[b--];
+    f->nx += m;
+}
+
 static int cx_at(CxF* f, int i)
 {
     int n = *(int32_t*)(g_base + 0x69D50A4);
     uint8_t** ch = *(uint8_t***)(g_base + 0x69D5090);
     if (!f || !ch || !cb_names)
         return i;
-    if (f->gen != cx_gen)
+    if (g_main_tid && GetCurrentThreadId() != g_main_tid)
     {
-        memset(f->m, 0, sizeof f->m);
-        f->gen = cx_gen;
+        for (; i < n; i++)
+        {
+            uint8_t* o = cx_obj(ch, i);
+            if (o && *(uint8_t**)(o + 0x10) && cx_fits(f, o))
+                return i;
+        }
+        return n;
     }
-    for (; i < n && i < CX_SLOTS; i++)
+    cx_sync(f, ch, n);
+    for (int k = cx_low(f, i); k < f->nx; k++)
     {
-        int id = cx_id[i];
-        if (id && f->m[id] == 2)
-            continue;
-        uint8_t* k = ch[i >> 16];
-        uint8_t* o = k ? *(uint8_t**)(k + (size_t)(i & 0xFFFF) * 0x18) : NULL;
+        int j = f->ix[k];
+        if (j >= n)
+            break;
+        uint8_t* o = cx_obj(ch, j);
         uint8_t* c = o ? *(uint8_t**)(o + 0x10) : NULL;
         if (!c)
             continue;
-        if (!id || cx_cls[id] != c)
+        int id = cx_id[j];
+        if (cx_cls[id] != c)
         {
             id = cx_kind(c);
-            cx_id[i] = (uint16_t)id;
+            cx_set(j, id);
             if (!id)
-                return i;
-            if (f->m[id] == 2)
                 continue;
-            if (f->m[id] == 1)
-                return i;
         }
-        if (f->m[id] == 1)
-            return i;
-        f->m[id] = cx_fits(f, o) ? 1 : 2;
-        if (f->m[id] == 1)
-            return i;
+        if (cx_want(f, ch, j))
+            return j;
+        memmove(f->ix + k, f->ix + k + 1, (size_t)(f->nx - k - 1) * sizeof *f->ix);
+        f->nx--;
+        k--;
     }
-    return i;
+    return n;
 }
 
 #define CX(name, mode)                                                                                                                     \
@@ -144,7 +286,7 @@ static void cx_fresh(void)
         uint8_t* k = ch[i >> 16];
         uint8_t* o = k ? *(uint8_t**)(k + (size_t)(i & 0xFFFF) * 0x18) : NULL;
         uint8_t* c = o ? *(uint8_t**)(o + 0x10) : NULL;
-        cx_id[i] = c ? (uint16_t)cx_kind(c) : 0;
+        cx_set(i, c ? cx_kind(c) : 0);
     }
 }
 
@@ -179,7 +321,7 @@ static void cx_new(void)
                 continue;
             was[b + j] = p;
             uint8_t* c = o ? *(uint8_t**)(o + 0x10) : NULL;
-            cx_id[b + j] = c ? (uint16_t)cx_kind(c) : 0;
+            cx_set(b + j, c ? cx_kind(c) : 0);
         }
     }
 }
@@ -255,5 +397,5 @@ static int bp_quick(uint8_t* world, const wchar_t* cls, const wchar_t* var, cons
             p, val, o + *(int32_t*)(p + 0x4C), 0, o, out);
         n++;
     }
-    return n > 0;
+    return 1;
 }

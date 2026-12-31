@@ -1,8 +1,8 @@
 // TWDSASMULTI Source Code. If you wish to sample or use this code in general, you must abide by the GPL-3.0 License rules stated on the provided License.txt, which can be found on the TWDSASMULTI Github page.
 
-#define NS_B 30
+#define NS_B 32
 #define NS_Y 10
-#define NS_F 12
+#define NS_F 16
 static const char* const ns_b[NS_B] = {"bIsRevolver",
                                        "bIsArmed",
                                        "bIsInCombat",
@@ -32,7 +32,9 @@ static const char* const ns_b[NS_B] = {"bIsRevolver",
                                        "bTurning",
                                        "bReadyToFire",
                                        "bTargetIsPlayer",
-                                       "bMovingBackwards"};
+                                       "bMovingBackwards",
+                                       "bCurrentWeaponLowAnimStateRule",
+                                       "bIsAnyMontagePlaying"};
 static const char* const ns_y[NS_Y] = {"WeaponType",
                                        "Gender",
                                        "PistolLowIdleVariant",
@@ -44,21 +46,32 @@ static const char* const ns_y[NS_Y] = {"WeaponType",
                                        "CharacterPose",
                                        "CharacterEmotion"};
 static uint8_t* ns_cls;
-static int ns_pb[NS_B], ns_mb[NS_B], ns_py[NS_Y], ns_pf[NS_F], ns_nf, ns_look, ns_po[2], ns_pd[4];
+static int ns_pb[NS_B], ns_mb[NS_B], ns_py[NS_Y], ns_pf[NS_F], ns_nf, ns_look, ns_po[2], ns_pd[4], ns_spd, ns_ab;
+static uint8_t* ns_bf;
+
+static int ns_be(uint8_t* o)
+{
+    static int at;
+    if (!at)
+        at = cb_prop(o, "CurrentBehavior");
+    return at;
+}
 
 typedef struct
 {
     uint8_t* o;
     uint32_t id, bits;
     uint8_t y[NS_Y];
-    float f[NS_F], look[3], d[4];
+    float f[NS_F], at[NS_F], look[3], d[4];
     uint8_t* tn[2];
     DWORD t;
-    int fresh;
+    int fresh, beh;
+    uint8_t* an;
 } NsOne;
 
 static NsOne ns[64];
 static uint8_t* wj_find(const char* n);
+static uint8_t* wj_anim(uint8_t* o);
 
 static void ns_map(uint8_t* an)
 {
@@ -66,6 +79,9 @@ static void ns_map(uint8_t* an)
     if (c == ns_cls)
         return;
     ns_cls = c;
+    ns_spd = -1;
+    ns_ab = cb_prop(an, "CharacterBehavior");
+    ns_bf = de_method(an, "BlueprintUpdateAnimation");
     memset(ns_pb, 0, sizeof ns_pb);
     memset(ns_py, 0, sizeof ns_py);
     ns_nf = ns_look = 0;
@@ -113,9 +129,12 @@ static void ns_map(uint8_t* an)
             }
             else if (!strcmp(t, "FloatProperty") && ns_nf < NS_F &&
                      ((strstr(s, "Aim") && (strstr(s, "Pitch") || strstr(s, "Yaw"))) || !strcmp(s, "TargetSpeed") ||
-                      !strcmp(s, "HeadLookAtDirectionYaw") || !strcmp(s, "HeadLookAtDirectionPitch")) &&
-                     !strstr(s, "M"))
+                      !strcmp(s, "HeadLookAtDirectionYaw") || !strcmp(s, "HeadLookAtDirectionPitch") ||
+                      !strcmp(s, "AccelerationDirection") || !strcmp(s, "MovingDirectionOffset")) &&
+                     (!strstr(s, "M") || !strcmp(s, "MovingDirectionOffset")))
             {
+                if (!strcmp(s, "TargetSpeed"))
+                    ns_spd = ns_nf;
                 ns_pf[ns_nf++] = at;
                 if (q < 330)
                     q += snprintf(l + q, 400 - q, "%s ", s);
@@ -139,6 +158,20 @@ static void ns_map(uint8_t* an)
             }
         }
     }
+    {
+        uint64_t* vt = *(uint64_t**)an;
+        uint8_t* wk = NULL;
+        for (int i = 0; i < g_skn[SK_WALKER] && !wk; i++)
+            wk = wj_anim(g_sk[SK_WALKER][i]);
+        uint64_t* wv = wk ? *(uint64_t**)wk : NULL;
+        int sl = -1;
+        for (int i = 0; wv && i < 200; i++)
+            if (wv[i] == (uint64_t)(uintptr_t)(g_base + 0x1F616A0))
+                sl = i;
+        char oc[80] = "-";
+        if (ns_bf)
+            cb_name(*(uint8_t**)(ns_bf + 0x20), oc);
+    }
     int b = 0, y = 0;
     for (int i = 0; i < NS_B; i++)
         b += ns_pb[i] != 0;
@@ -156,6 +189,7 @@ static uint8_t* ns_anim(uint8_t* o)
 
 static void ns_read(uint8_t* a, NsOne* s)
 {
+    s->beh = s->o && ns_be(s->o) ? s->o[ns_be(s->o)] : 0;
     s->bits = 0;
     for (int i = 0; i < NS_B; i++)
         if (ns_pb[i] && (a[ns_pb[i]] & ns_mb[i]))
@@ -209,9 +243,11 @@ static void ns_send(uint8_t* me, DWORD now)
         return;
     uint8_t* w = actor_world(me);
     int sent = 0;
-    for (int i = part; i < g_skn[SK_NPC] && sent < 10; i += 3)
+    static int from[3];
+    int cnt = (g_skn[SK_NPC] - part + 2) / 3, step = 0;
+    for (; step < cnt && sent < 10; step++)
     {
-        uint8_t* o = g_sk[SK_NPC][i];
+        uint8_t* o = g_sk[SK_NPC][part + (from[part] + step) % cnt * 3];
         if (!obj_alive(o) || actor_world(o) != w || cb_is(o, "TWDPlayerCharacter") || wa_bit(o, "bHidden") == 1)
             continue;
         float *z = wa_loc(o), near1 = 1e9f;
@@ -234,7 +270,7 @@ static void ns_send(uint8_t* me, DWORD now)
             continue;
         NsOne *s = ns_slot(id, o), v = *s;
         ns_read(a, &v);
-        int ch = v.bits != s->bits || memcmp(v.y, s->y, NS_Y);
+        int ch = v.bits != s->bits || v.beh != s->beh || memcmp(v.y, s->y, NS_Y);
         for (int f = 0; f < ns_nf && !ch; f++)
             if (fabsf(v.f[f] - s->f[f]) > 2.5f)
                 ch = 1;
@@ -264,9 +300,11 @@ static void ns_send(uint8_t* me, DWORD now)
                 cb_name(s->tn[j], tn);
             q += snprintf(m + q, 460 - q, "|%.56s", tn);
         }
+        snprintf(m + q, 460 - q, "|%d", s->beh);
         tk_post(m);
         sent++;
     }
+    from[part] = cnt > 0 && step < cnt ? (from[part] + step) % cnt : 0;
 }
 
 static void ns_hear(char** f, int n)
@@ -305,6 +343,7 @@ static void ns_hear(char** f, int n)
         for (int i = 0; i < 2; i++)
             s->tn[i] = wj_find(f[8 + i]);
     }
+    s->beh = n >= 11 ? atoi(f[10]) : -1;
     s->t = GetTickCount();
     if (first || memcmp(yo, s->y, 5) || ((was ^ s->bits) & 3))
         s->fresh = 1;
@@ -340,16 +379,27 @@ static void ns_apply(uint8_t* me, DWORD now)
         for (int y = 0; y < NS_Y; y++)
             if (ns_py[y])
                 a[ns_py[y]] = s->y[y];
+        if (s->beh >= 0 && ns_be(s->o))
+            s->o[ns_be(s->o)] = (uint8_t)s->beh;
         for (int f = 0; f < ns_nf; f++)
         {
-            float* q = (float*)(a + ns_pf[f]);
+            float* q = &s->at[f];
             float d = s->f[f] - *q;
-            if (f && fabsf(d) > 180)
+            if (f != ns_spd && fabsf(d) > 180)
                 d -= d > 0 ? 360 : -360;
             *q += fabsf(d) > 120 ? d : d * .25f;
             if (*q != *q)
                 *q = 0;
+            if (f != ns_spd)
+            {
+                if (*q > 180)
+                    *q -= 360;
+                else if (*q < -180)
+                    *q += 360;
+            }
+            *(float*)(a + ns_pf[f]) = *q;
         }
+        s->an = a;
         if (ns_look)
             memcpy(a + ns_look, s->look, 12);
         for (int j = 0; j < 4; j++)
@@ -375,6 +425,57 @@ static void ns_apply(uint8_t* me, DWORD now)
             }
         }
     }
+}
+
+static void ns_after(uint8_t* a)
+{
+    DWORD now = GetTickCount();
+    NsOne* s = NULL;
+    {
+    }
+    if (*(uint8_t**)(a + 0x10) != ns_cls)
+        return;
+    for (int i = 0; i < 64; i++)
+        if (ns[i].an == a && ns[i].o)
+        {
+            s = &ns[i];
+            break;
+        }
+    if (!s || !s->t || now - s->t > 8000 || !obj_alive(s->o) || tg_dead(s->o))
+        return;
+    if (ns_ab && s->beh >= 0)
+        a[ns_ab] = (uint8_t)s->beh;
+    for (int b = 0; b < NS_B; b++)
+        if (ns_pb[b])
+        {
+            if (s->bits >> b & 1)
+                a[ns_pb[b]] |= ns_mb[b];
+            else
+                a[ns_pb[b]] &= ~ns_mb[b];
+        }
+    for (int y = 0; y < NS_Y; y++)
+        if (ns_py[y])
+            a[ns_py[y]] = s->y[y];
+    for (int f = 0; f < ns_nf; f++)
+        *(float*)(a + ns_pf[f]) = s->at[f];
+    for (int j = 0; j < 4; j++)
+        if (ns_pd[j])
+            *(float*)(a + ns_pd[j]) = s->d[j];
+}
+
+static void (*o_ManAnim)(uint8_t*, float);
+
+static void h_ManAnim(uint8_t* a, float dt)
+{
+    o_ManAnim(a, dt);
+    if (g_client && a && ns_cls && GetCurrentThreadId() == g_main_tid)
+        ns_after(a);
+}
+
+static void ns_hook(void)
+{
+    static const uint8_t p[16] = {0x40, 0x55, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0xB8, 0xE0, 0xFF, 0xFF, 0xB8, 0x48, 0x20, 0x00, 0x00};
+    hook_fn("PeopleOfOthers", 0x1F3EFA0, p, 16, (void*)h_ManAnim, (void**)&o_ManAnim);
 }
 
 #define WN_B 15
@@ -481,41 +582,130 @@ static uint8_t* wj_find(const char* n)
     static struct
     {
         char n[60];
+        uint32_t h;
         uint8_t* o;
         DWORD t;
-    } c[96];
+    } c[512];
 
     static int k;
     if (!n[0] || n[0] == '-')
         return NULL;
     DWORD now = GetTickCount();
     int e = -1;
-    for (int i = 0; i < 96; i++)
-        if (!strcmp(c[i].n, n))
+    uint32_t h = 2166136261u;
+    for (const char* q = n; *q; q++)
+        h = (h ^ (uint8_t)*q) * 16777619u;
+    for (int i = 0; i < 512; i++)
+        if (c[i].h == h && !strcmp(c[i].n, n))
         {
             if (c[i].o ? obj_alive(c[i].o) : now - c[i].t < 20000)
                 return c[i].o;
             e = i;
+            break;
         }
     if (e < 0)
-        e = k++ % 96;
+        e = k++ % 512;
     snprintf(c[e].n, 60, "%s", n);
+    c[e].h = h;
     c[e].t = now;
-    uint64_t want = gu_name(n);
-    uint8_t** ch = *(uint8_t***)(g_base + 0x69D5090);
-    int nn = *(int32_t*)(g_base + 0x69D50A4);
     c[e].o = NULL;
-    for (int i = 0; want && ch && i < nn; i++)
-    {
-        uint8_t* q = ch[i >> 16];
-        uint8_t* o = q ? *(uint8_t**)(q + (size_t)(i & 0xFFFF) * 0x18) : NULL;
-        if (o && *(uint64_t*)(o + 0x18) == want && obj_alive(o) && cb_is(o, "AnimationAsset"))
+    uint64_t want = gu_name(n);
+    if (!want)
+        return NULL;
+    int i = 0;
+    uint8_t* o;
+    while ((o = gx_next(&i, CX("AnimationAsset", 1))))
+        if (*(uint64_t*)(o + 0x18) == want && obj_alive(o))
         {
             c[e].o = o;
             break;
         }
-    }
     return c[e].o;
+}
+
+static uint8_t* bo_on[96];
+
+static void bo_hook(void)
+{
+    static const uint8_t o[8] = {0x41, 0xC6, 0x80, 0x94, 0x0F, 0x00, 0x00, 0x01};
+    uint32_t rva = 0x1FB8A8E;
+    if (!verify("BonesFarAway", rva, o, 8))
+        return;
+    uint8_t* c = cave(80);
+    int n = 0;
+    memcpy(c, o, 8);
+    n = 8;
+    static const uint8_t a[7] = {0x57, 0x51, 0x48, 0x89, 0xF8, 0x48, 0xBF};
+    memcpy(c + n, a, 7);
+    n += 7;
+    uint64_t t = (uint64_t)(uintptr_t)bo_on;
+    memcpy(c + n, &t, 8);
+    n += 8;
+    static const uint8_t b[12] = {0xB9, 0x60, 0x00, 0x00, 0x00, 0xF2, 0x48, 0xAF, 0x59, 0x5F, 0x75, 0x08};
+    memcpy(c + n, b, 12);
+    n += 12;
+    memcpy(c + n, o, 7);
+    c[n + 7] = 0;
+    n += 8;
+    emit_absjmp(c + n, (uint64_t)(uintptr_t)(g_base + 0x1FB8AE8));
+    int64_t d = c - (g_base + rva + 5);
+    if (d > 0x7FFFFFFF || d < -0x7FFFFFFFLL)
+        return;
+    uint8_t j[8] = {0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90};
+    int32_t r = (int32_t)d;
+    memcpy(j + 1, &r, 4);
+    write_code(g_base + rva, j, 8);
+}
+
+static void bo_tick(uint8_t* me, DWORD now)
+{
+    static DWORD t;
+    if (now - t < 200)
+        return;
+    t = now;
+    uint8_t* l[8];
+    int k = cb_players(me, l);
+    uint8_t* w = actor_world(me);
+    static uint8_t* near1[96];
+    int n = 0;
+    for (int s = 0; s < 2 && k > 1; s++)
+        for (int i = 0; i < g_skn[s ? SK_WALKER : SK_NPC] && n < 96; i++)
+        {
+            uint8_t* o = g_sk[s ? SK_WALKER : SK_NPC][i];
+            if (!obj_alive(o) || actor_world(o) != w || cb_is(o, "TWDPlayerCharacter") || tg_dead(o))
+                continue;
+            float* z = wa_loc(o);
+            if (!z)
+                continue;
+            float far1 = s && !cb_is(o, "BP_TWD_Axeman_C") ? 500 : 3000;
+            int ok = 0;
+            for (int j = 0; j < k && !ok; j++)
+                if (l[j] != me && obj_alive(l[j]) && hn_gap(wa_loc(l[j]), z) < far1)
+                    ok = 1;
+            if (ok)
+                near1[n++] = o;
+        }
+    for (int i = 0; i < 96; i++)
+    {
+        int in = 0;
+        for (int j = 0; j < n && !in; j++)
+            in = near1[j] == bo_on[i];
+        if (!in)
+            bo_on[i] = NULL;
+    }
+    for (int j = 0; j < n; j++)
+    {
+        int e = -1;
+        for (int i = 0; i < 96 && e < 0; i++)
+            if (bo_on[i] == near1[j])
+                e = i;
+        for (int i = 0; i < 96 && e < 0; i++)
+            if (!bo_on[i])
+            {
+                bo_on[i] = near1[j];
+                e = i;
+            }
+    }
 }
 
 static void wj_see(uint8_t* o, WnOne* s, int on)
@@ -528,7 +718,7 @@ static void wj_see(uint8_t* o, WnOne* s, int on)
         return;
     if (on && s->vis < 0)
     {
-        s->vis = m[at];
+        s->vis = m[at] ? m[at] : 1;
         if (m[at] > 1)
             m[at] = 1;
     }
@@ -710,8 +900,11 @@ static void wj_apply(uint8_t* me, DWORD now)
     }
 }
 
+static void npm_tick(void);
+
 static void ns_tick(void)
 {
+    npm_tick();
     uint8_t* me = gu_pawn();
     if (!cb_names || !me || g_solo)
         return;
@@ -720,6 +913,7 @@ static void ns_tick(void)
     {
         ns_send(me, now);
         wj_send(me, now);
+        bo_tick(me, now);
     }
     else if (g_client)
     {

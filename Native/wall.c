@@ -230,7 +230,7 @@ static void wd_tick(uint8_t* me, uint8_t* w)
         uint8_t** ch = *(uint8_t***)(g_base + 0x69D5090);
         int nn = *(int32_t*)(g_base + 0x69D50A4);
         char a[100];
-        for (int i = 0; i < nn; i++)
+        for (int i = cx_at(CX("StaticMeshActor", 1), 0); i < nn; i = cx_at(CX("StaticMeshActor", 1), i + 1))
         {
             uint8_t* q = ch[i >> 16];
             uint8_t* o = q ? *(uint8_t**)(q + (size_t)(i & 0xFFFF) * 0x18) : NULL;

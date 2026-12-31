@@ -290,10 +290,10 @@ static uint8_t* lz_find(uint8_t* w, const char* cls, const float* p)
 
 static void lz_pass(char** f, int n)
 {
-    char s[600];
+    char s[800];
     int k = 0;
-    for (int i = 0; i < n && k < 580; i++)
-        k += snprintf(s + k, 600 - k, "%s%s", i ? "|" : "", f[i]);
+    for (int i = 0; i < n && k < 780; i++)
+        k += snprintf(s + k, 800 - k, "%s%s", i ? "|" : "", f[i]);
     tk_post(s);
 }
 
@@ -400,7 +400,8 @@ static void lz_loose(uint8_t* w, DWORD now)
                 id[l->r][b] = gu_name(lz_bn[l->r][b]);
         {
             static DWORD lt[24];
-            if (now - lt[i] > 1000 && now - l->born < 25000)
+            static int pl;
+            if (now - lt[i] > 1000 && now - l->born < 25000 && pl++ < 40)
             {
                 lt[i] = now;
                 ObT x;

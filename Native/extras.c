@@ -400,7 +400,7 @@ static void tw_way(uint8_t* w)
         {
             uint8_t** ch = *(uint8_t***)(g_base + 0x69D5090);
             int nn = *(int32_t*)(g_base + 0x69D50A4);
-            for (int i = 0; i < nn && !g; i++)
+            for (int i = cx_at(CX("Actor", 1), 0); i < nn && !g; i = cx_at(CX("Actor", 1), i + 1))
             {
                 uint8_t* q = ch[i >> 16];
                 uint8_t* o = q ? *(uint8_t**)(q + (size_t)(i & 0xFFFF) * 0x18) : NULL;
@@ -1818,11 +1818,7 @@ static void ht_still(uint8_t* o, int on, int mine)
     p[1] = 1;
     de_call(m, "SetVisibility", p);
     if (on && !mine && wa_bit(m, "bHiddenInGame") == 1)
-    {
-        memset(p, 0, 64);
-        p[1] = 1;
-        de_call(m, "SetHiddenInGame", p);
-    }
+        sm_show(o);
     if (!g_client)
     {
         memset(p, 0, 64);
@@ -2383,6 +2379,8 @@ static void el_tick(void)
     if (!obj_alive(el_tl))
     {
         el_end = 2;
+        if (!g_client)
+            el_safe(0);
         return;
     }
     if (!el_go)
@@ -2498,6 +2496,7 @@ static void ja_tick(void)
 static void cf_hear(char** f);
 static void ab_hear(char** f, int n);
 static void ab_tick(void);
+static void npm_hear(char** f, int n);
 static void ns_hear(char** f, int n);
 static void wj_hear(char** f, int n);
 static void sg_hear(char** f, int n);
@@ -2520,6 +2519,11 @@ static int ex_do(char k, char** f, int n)
     if (k == 'h' && n >= 3)
     {
         hi_hear(f, n);
+        return 1;
+    }
+    if (k == 'e' && n >= 6)
+    {
+        npm_hear(f, n);
         return 1;
     }
     if (k == 'T' && n >= 3)

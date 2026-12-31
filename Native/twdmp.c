@@ -12,6 +12,7 @@
 #include <shlobj.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <ctype.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -26,11 +27,15 @@ static HANDLE g_plf;
 static HMODULE g_real;
 static uint8_t* g_base;
 
+static LONGLONG g_mod_x;
+static void cr_crowd(void);
+static void slw_look(double fps, int players);
+static void cd_tick(uint8_t* w);
 static void plog(const char* fmt, ...);
 static void pl_open(void);
 static void pl_new(int kind);
 static void pl_tick(uint8_t* self);
-static void pl_pace(double fps, double top);
+static void pl_pace(double fps, double top, double mod);
 
 static uint8_t* alloc_near(uint8_t* target, size_t size)
 {
@@ -1098,11 +1103,11 @@ static void h_Tick(void* self, float dt)
         if (n == 8)
             n = 0;
         seen[n++] = last = (uint8_t*)self;
-        if (lead && lead != self && now - ran < 40)
+        if (lead && lead != self && now - ran < 1500)
             return;
-        ran = now;
+        menu_tick((uint8_t*)self);
+        ran = GetTickCount();
     }
-    menu_tick((uint8_t*)self);
 }
 
 static void hook_tick(void)
@@ -1374,10 +1379,18 @@ static float* wa_loc(uint8_t* a);
 #include "gunfx.c"
 #include "ambush.c"
 #include "nsync.c"
+#include "mood.c"
 #include "smoke.c"
 #include "props.c"
 #include "doors.c"
 #include "quest.c"
+#include "salvage.c"
+#include "daycard.c"
+#include "card.c"
+#include "crowd.c"
+#include "ease.c"
+#include "slow.c"
+#include "tune.c"
 #include "lever.c"
 #include "hands.c"
 
@@ -1406,6 +1419,11 @@ static void apply_patches(void)
     patch_enum_wait();
     tk_hooks();
     sm_hook();
+    npm_hook();
+    bo_hook();
+    hunt_hook();
+    tun_hook();
+    ns_hook();
     rb_hook();
     tj_hooks();
     fl_hooks();

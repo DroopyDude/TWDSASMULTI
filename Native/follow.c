@@ -49,7 +49,7 @@ static void fo_tick(void)
             if (i % 6 != part)
                 continue;
             uint8_t* o = g_sk[k][i];
-            if (!obj_alive(o) || actor_world(o) != w || wa_bit(o, "bHidden") == 1)
+            if (!obj_alive(o) || actor_world(o) != w || wa_bit(o, "bHidden") == 1 || ws_on(o))
                 continue;
             uint8_t* ms = de_member(o, "Mesh");
             uint8_t* mv = de_member(o, "CharacterMovement");

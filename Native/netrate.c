@@ -6,6 +6,7 @@ static int nr_kg;
 static float nr_p[8][3];
 static int nr_pn, nr_on;
 static uint8_t* nr_w;
+static int nr_near, nr_now;
 static int nr_f, nr_m, nr_rb, nr_hb, nr_fast, nr_slow;
 
 static void nr_begin(void)
@@ -53,6 +54,8 @@ static void nr_begin(void)
         wcscpy(c, L"net.UseAdaptiveNetUpdateFrequency 1");
         nr_on = run_cmd(nr_w, c);
     }
+    nr_near = nr_now;
+    nr_now = 0;
     nr_fast = nr_slow = 0;
 }
 
@@ -93,16 +96,19 @@ static void nr_see(uint8_t* o, int id)
         int near2 = 0;
         for (int i = 0; i < nr_pn; i++)
         {
-            float x = z[0] - nr_p[i][0], y = z[1] - nr_p[i][1];
-            if (x * x + y * y < 4500.f * 4500.f)
+            float x = z[0] - nr_p[i][0], y = z[1] - nr_p[i][1], d = x * x + y * y;
+            if (d < 2000.f * 2000.f)
+                near2 = 2;
+            else if (d < 4500.f * 4500.f && !near2)
                 near2 = 1;
         }
-        want = ob_bool(o, nr_hb) ? 5.f : near2 ? 100.f : 12.f;
-        if (want > *f)
-            want = *f;
-        float top = near2 ? 100.f : 30.f;
+        nr_now += near2 == 2;
+        float top = near2 == 2 ? (nr_near > 24 ? 30.f : nr_near > 10 ? 45.f : 75.f) : 30.f;
+        want = ob_bool(o, nr_hb) ? 5.f : near2 == 2 ? top : near2 ? 24.f : 12.f;
         if (*f != top)
             *f = top;
+        if (want > *f)
+            want = *f;
     }
     else if (k == 3 && cb_held_by(o))
         want = *f;

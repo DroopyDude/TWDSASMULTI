@@ -118,7 +118,14 @@ static DWORD WINAPI up_main(LPVOID a)
     if ((INT_PTR)ShellExecuteW(NULL, L"runas", p, L"/update", NULL, SW_SHOWNORMAL) > 32)
     {
         plog("Closing the game to update the mod");
-        PostMessageW(FindWindowW(L"UnrealWindow", NULL), WM_CLOSE, 0, 0);
+        HWND h = NULL;
+        while ((h = FindWindowExW(NULL, h, L"UnrealWindow", NULL)))
+        {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(h, &pid);
+            if (pid == GetCurrentProcessId())
+                PostMessageW(h, WM_CLOSE, 0, 0);
+        }
     }
     return 0;
 }

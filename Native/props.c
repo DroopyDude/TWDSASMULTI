@@ -419,7 +419,7 @@ static void pr_put(PrPart* p, const PrWant* w, float k)
         }
     }
     int st = pr_state(p->c, p->fx);
-    if ((st ^ w->st) & 1)
+    if (((st ^ w->st) & 1) && ih_find(*(uint8_t**)(p->c + 0x20)) < 0)
     {
         uint8_t q[16] = {0};
         q[0] = w->st & 1;
@@ -469,24 +469,33 @@ static struct
 static int pw_n;
 static PrItem pw_m[10];
 
-static void pw_list(uint8_t* w)
+static struct
 {
-    pw_n = 0;
+    uint8_t* a;
+    uint32_t h;
+} pw_b[96];
+
+static int pw_bn, pw_k;
+
+static void pw_step(uint8_t* w)
+{
     char n[140];
-    for (int k = 0; k < 20; k++)
+    int i = 0;
+    uint8_t* o;
+    while ((o = gx_next(&i, cx_f(pw_c[pw_k], 1))) && pw_bn < 96)
     {
-        int i = 0;
-        uint8_t* o;
-        while ((o = gx_next(&i, cx_f(pw_c[k], 1))) && pw_n < 96)
-        {
-            float* z = obj_alive(o) && actor_world(o) == w ? wa_loc(o) : NULL;
-            if (!z)
-                continue;
-            snprintf(n, 140, "%s %d %d %d", pw_c[k], (int)floorf(z[0] / 6 + .5f), (int)floorf(z[1] / 6 + .5f), (int)floorf(z[2] / 6 + .5f));
-            pw_a[pw_n].a = o;
-            pw_a[pw_n++].h = pr_hash(n);
-        }
+        float* z = obj_alive(o) && actor_world(o) == w ? wa_loc(o) : NULL;
+        if (!z)
+            continue;
+        snprintf(n, 140, "%s %d %d %d", pw_c[pw_k], (int)floorf(z[0] / 6 + .5f), (int)floorf(z[1] / 6 + .5f), (int)floorf(z[2] / 6 + .5f));
+        pw_b[pw_bn].a = o;
+        pw_b[pw_bn++].h = pr_hash(n);
     }
+    if (++pw_k < 20)
+        return;
+    memcpy(pw_a, pw_b, sizeof pw_a);
+    pw_n = pw_bn;
+    pw_bn = pw_k = 0;
 }
 
 static void pw_mine(uint8_t* me, const char* my, DWORD now)
@@ -494,12 +503,19 @@ static void pw_mine(uint8_t* me, const char* my, DWORD now)
     static DWORD lt, nt;
     static uint8_t* w;
     uint8_t* cw = actor_world(me);
-    if (w != cw || now - lt > 20000)
+    if (w == cw && now - lt > 900)
+    {
+        lt = now;
+        pw_step(cw);
+    }
+    if (w != cw)
     {
         w = cw;
         lt = now;
         memset(pw_m, 0, sizeof pw_m);
-        pw_list(cw);
+        pw_bn = pw_k = 0;
+        for (int i = 0; i < 20; i++)
+            pw_step(cw);
     }
     float* z = wa_loc(me);
     if (!z)
@@ -608,6 +624,19 @@ static uint8_t* pr_find(PrShow* v)
     }
     uint8_t* me = gu_pawn();
     char n[80];
+    {
+        int k = 0;
+        for (int i = 0; i < 12; i++)
+            if (&pr_s[i] != v && !pr_s[i].world && pr_s[i].id < v->id && GetTickCount() - pr_s[i].t < 2500 &&
+                !strcmp(pr_s[i].who, v->who) && !strcmp(pr_s[i].cls, v->cls))
+                k++;
+        uint8_t* q = sg_pawn(v->who);
+        uint8_t* c = q ? sg_copyn(q, v->cls, k) : NULL;
+        if (!c && q && k)
+            c = sg_copy(q, v->cls);
+        if (c)
+            return c;
+    }
     uint8_t* o = v->id && me ? ni_get(actor_world(me), v->id) : NULL;
     if (o && obj_alive(o) && !strcmp(cb_name(*(uint8_t**)(o + 0x10), n), v->cls) && cb_held_by(o) != me && wa_bit(o, "bHidden") != 1)
         return o;

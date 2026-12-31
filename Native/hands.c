@@ -513,6 +513,66 @@ static int hn_mine(uint8_t* o, uint8_t* f)
     return 1;
 }
 
+static void hn_lines(uint8_t* c, int d)
+{
+    int ca = cb_prop(c, "AttachChildren");
+    if (!ca || d > 10)
+        return;
+    if (cb_is(c, "ShapeComponent") && wa_bit(c, "bHiddenInGame") == 0)
+    {
+        uint8_t p[16] = {1};
+        de_call(c, "SetHiddenInGame", p);
+        static int said;
+        if (said++ < 10)
+        {
+        }
+    }
+    uint8_t** l = *(uint8_t***)(c + ca);
+    int m = *(int32_t*)(c + ca + 8);
+    for (int i = 0; l && i < m && i < 200; i++)
+        if (l[i] && obj_alive(l[i]))
+            hn_lines(l[i], d + 1);
+}
+
+static uint8_t* hn_any(uint8_t* me, int d)
+{
+    uint8_t* o = hn_item(me, d);
+    if (o)
+        return o;
+    uint8_t* f = de_method(me, "GetHeldActor");
+    if (!f)
+        return NULL;
+    uint8_t p[64] = {0};
+    p[0] = (uint8_t)d;
+    o_PE(me, f, p);
+    o = *(uint8_t**)(p + ob_at(f, "ReturnValue"));
+    return o && obj_alive(o) ? o : NULL;
+}
+
+static void hn_plain(uint8_t* me, DWORD now)
+{
+    static uint8_t* was[2];
+    static DWORD t;
+    int all = now - t > 2000;
+    if (all)
+        t = now;
+    for (int d = 0; d < 2; d++)
+    {
+        uint8_t* o = hn_any(me, d);
+        if (!o || !obj_alive(o))
+        {
+            was[d] = NULL;
+            continue;
+        }
+        if (o == was[d] && !all)
+            continue;
+        was[d] = o;
+        uint8_t* r = *(uint8_t**)(o + 0x138);
+        if (r && obj_alive(r))
+            hn_lines(r, 0);
+    }
+}
+
 static void hn_tick(void)
 {
     vx_spy();
@@ -526,6 +586,7 @@ static void hn_tick(void)
     hn_hiss(me, now);
     if (tg_dead(me))
         return;
+    hn_plain(me, now);
     hn_held(me, now);
     hn_watch(now);
     hn_store(me, now);

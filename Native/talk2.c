@@ -5,7 +5,7 @@ typedef void (*fnTk2)(uint8_t*, uint8_t*);
 static fnTk1 o_TkLine, o_TkListen;
 static fnTk2 o_TkPick;
 static int tk_relay;
-#define TK_N 4
+#define TK_N 8
 
 typedef struct
 {
@@ -19,6 +19,9 @@ typedef struct
 static TkS tkv[TK_N];
 static int tkc, tkf;
 #define g_tk tkv[tkc]
+static char tk_ask[TK_N][1090];
+static int tk_opened, tk_ghost;
+static int tk_away;
 static fnTk2 o_TkSkip;
 static uint8_t* g_tk_mgr;
 static int tk_can(uint8_t* pc);
@@ -111,6 +114,7 @@ static void tk_fname(const uint8_t* f, char* out)
 {
     uint8_t t[0x20] = {0};
     memcpy(t + 0x18, f, 8);
+    cb_name(t, out);
 }
 
 static void tk_who(uint8_t* c, char* out, int n)
@@ -148,20 +152,19 @@ static uint8_t* tk_find(const char* s)
     float x, y, z;
     if (sscanf(s, "%79[^,],%f,%f,%f", cl, &x, &y, &z) != 4)
         return NULL;
-    uint8_t* b = NULL;
-    float bd = 1500.f * 1500.f;
-    uint8_t** chunks = *(uint8_t***)(g_base + 0x69D5090);
-    int num = *(int32_t*)(g_base + 0x69D50A4);
-    static uint8_t* k0;
-    if (!k0 || strcmp(cb_name(k0, nm), cl))
-        k0 = de_object(cl);
-    if (!k0)
-        return NULL;
-    for (int i = 0; i < num; i++)
     {
-        uint8_t* q = chunks[i >> 16];
-        uint8_t* o = q ? *(uint8_t**)(q + (size_t)(i & 0xFFFF) * 0x18) : NULL;
-        if (!o || *(uint8_t**)(o + 0x10) != k0 || !obj_live(o) || actor_world(o) != actor_world(me))
+        float* h = wa_loc(me);
+        tk_away = h && (h[0] - x) * (h[0] - x) + (h[1] - y) * (h[1] - y) > 6000.f * 6000.f;
+    }
+    uint8_t *b = NULL, *o;
+    float bd = 1500.f * 1500.f;
+    CxF* cf = cx_f(cl, 0);
+    if (!cf)
+        return NULL;
+    int i = 0;
+    while ((o = gx_next(&i, cf)))
+    {
+        if (!obj_live(o) || actor_world(o) != actor_world(me))
             continue;
         float* c = wa_loc(o);
         if (!c)
@@ -241,6 +244,8 @@ static void tk_owner(uint8_t* dlg, uint8_t* npc)
     char a[80], b2[80];
 }
 
+static uint8_t *g_fc_w, *g_fc_npc;
+static int g_fc_n;
 static int (*o_TkSay)(uint8_t*, int, void*, void*, int, int);
 
 static int h_TkSay(uint8_t* who, int a, void* line, void* done, int bark, int over)
@@ -255,13 +260,28 @@ static int h_TkSay(uint8_t* who, int a, void* line, void* done, int bark, int ov
     {
         return 0;
     }
-    return o_TkSay(who, a, line, done, bark, over);
+    int rr = o_TkSay(who, a, line, done, bark, over);
+    if (father && !g_solo && !bark && line)
+    {
+        g_fc_w = actor_world(who);
+        g_fc_n++;
+    }
+    return rr;
 }
 
 static void (*o_TkHand)(uint8_t*, uint8_t*);
+static void (*o_TkQuiet)(uint8_t*, uint8_t*);
+
+static void h_TkQuiet(uint8_t* mgr, uint8_t* npc)
+{
+    if (mgr)
+        o_TkQuiet(mgr, npc);
+}
 
 static void h_TkHand(uint8_t* npc, uint8_t* by)
 {
+    if (g_client)
+        return;
     if (cb_names && npc)
     {
         char n[80], c[80];
@@ -405,6 +425,8 @@ static void h_TkLine(uint8_t* px)
 {
     if (!tk_in_mp())
     {
+        char zz[80];
+        tk_fname(px + 0x60, zz);
         o_TkLine(px);
         return;
     }
@@ -474,6 +496,7 @@ static void h_TkListen(uint8_t* px)
         l += snprintf(m + l, sizeof m - l, "|%s,%d", r, *(int32_t*)(a + i * 16 + 12));
     }
     tk_post(m);
+    snprintf(tk_ask[tkc], sizeof tk_ask[tkc], "%s", m);
 }
 
 static uint8_t* tk_mgr(void)
@@ -626,6 +649,8 @@ static void tk_stop(uint8_t* c)
 }
 
 static int tk_lost, g_tk_new;
+static char tk_late[1100];
+static DWORD tk_lt, tk_l0;
 
 static void tk_do(char* s)
 {
@@ -686,6 +711,8 @@ static void tk_do(char* s)
             return;
         }
         snprintf(g_tk.who, 40, "%s", f[2]);
+        if (g_tk.listen && g_tk.npc == c && g_tk.wid && obj_alive(g_tk.wid))
+            return;
         g_tk.npc = c;
         if (!c || !tb)
             return;
@@ -759,8 +786,9 @@ static void tk_do(char* s)
     }
     if (g_client && f[0][0] == 'X' && n >= 4)
     {
+        int was = g_tk.listen;
         g_tk.listen = 0;
-        if (!tk_mine())
+        if (was || !tk_mine())
             tk_stop(g_tk.npc);
         return;
     }
@@ -896,9 +924,17 @@ static void tk_show(void)
     if (*(uint8_t**)(me + 0x4260) == NULL)
         return;
     if (g_tk.open && !op)
+    {
         ((fnTk1)(g_base + 0x1FB47E0))(me);
+        tk_opened = 1;
+        me[0x4269] = me[0x426a] = 0;
+        tk_ghost = me[0x4268];
+    }
     else if (!g_tk.open && op)
+    {
         ((fnTk1)(g_base + 0x1FB4B90))(me);
+        me[0x4269] = me[0x426a] = 0;
+    }
     if (g_tk.open && w && ix != g_tk.idx && g_tk.idx >= 0)
     {
         uint8_t q[16] = {0};
@@ -1128,6 +1164,44 @@ static int tk_focus(void)
     return b >= 0 ? b : tkf;
 }
 
+static void tk_again(int i)
+{
+    if (i < 0 || i >= TK_N || !tkv[i].dlg || !tkv[i].listen || !tk_ask[i][0])
+        return;
+    char s[1090], *f[4];
+    snprintf(s, sizeof s, "%s", tk_ask[i]);
+    int n = 0;
+    f[n++] = s;
+    for (char* p = s; *p && n < 4; p++)
+        if (*p == '|')
+        {
+            *p = 0;
+            f[n++] = p + 1;
+        }
+    if (n < 4)
+        return;
+    char m[1140];
+    snprintf(m, sizeof m, "O%d|%s|%s|%s", i, f[1], tkv[i].who, f[3]);
+    tk_post(m);
+}
+
+static void tk_newcomer(DWORD now)
+{
+    static int had;
+    static DWORD t;
+    uint8_t* me = gu_pawn();
+    uint8_t* l[8];
+    int k = me ? cb_players(me, l) : 0;
+    if (k > had)
+        t = now + 6000;
+    had = k;
+    if (!t || (int)(now - t) < 0)
+        return;
+    t = 0;
+    for (int i = 0; i < TK_N; i++)
+        tk_again(i);
+}
+
 static void tk_give(DWORD now)
 {
     if (!g_tk.npc || !obj_alive(g_tk.npc))
@@ -1185,6 +1259,79 @@ static void tk_give(DWORD now)
     char m[60];
     snprintf(m, 60, "W%d|%s", tkc, nm);
     tk_post(m);
+    tk_again(tkc);
+}
+
+static void (*o_TkTurn[3])(uint8_t*, float);
+
+static void tk_turn(int i, uint8_t* p, float v)
+{
+    if (!tk_ghost || p != gu_pawn() || !p[0x4268])
+    {
+        o_TkTurn[i](p, v);
+        return;
+    }
+    p[0x4268] = 0;
+    o_TkTurn[i](p, v);
+    p[0x4268] = 1;
+}
+
+static void h_TkTurn0(uint8_t* p, float v)
+{
+    tk_turn(0, p, v);
+}
+
+static void h_TkTurn1(uint8_t* p, float v)
+{
+    tk_turn(1, p, v);
+}
+
+static void h_TkTurn2(uint8_t* p, float v)
+{
+    tk_turn(2, p, v);
+}
+
+static void tk_free(void)
+{
+    uint8_t* me = gu_pawn();
+    static uint8_t* was;
+    if (me != was)
+    {
+        was = me;
+        tk_opened = tk_ghost = 0;
+    }
+    if (!me)
+        return;
+    int other = 0, mine = 0;
+    for (int i = 0; i < TK_N; i++)
+        if (tkv[i].listen && tkv[i].npc)
+        {
+            int k = tkc;
+            tkc = i;
+            if (tk_mine())
+                mine = tkv[i].npc == *(uint8_t**)(me + 0x4260) || mine;
+            else
+                other = 1;
+            tkc = k;
+        }
+    if (!tk_opened)
+    {
+        tk_ghost = 0;
+        return;
+    }
+    me[0x4269] = me[0x426a] = 0;
+    tk_ghost = !mine && me[0x4268];
+    if (mine)
+    {
+        tk_opened = 0;
+        return;
+    }
+    if (other)
+        return;
+    if (me[0x4268])
+        ((fnTk1)(g_base + 0x1FB4B90))(me);
+    me[0x4269] = me[0x426a] = 0;
+    tk_opened = tk_ghost = 0;
 }
 
 static void tk_tick(void)
@@ -1192,9 +1339,14 @@ static void tk_tick(void)
     tk_left();
     if (!tk_in_mp())
     {
+        tk_ghost = tk_opened = 0;
         tk_it = tk_ih;
-        if (tkv[0].who[0] || tkv[1].who[0] || tkv[2].who[0] || tkv[3].who[0])
-            memset(tkv, 0, sizeof tkv);
+        for (int i = 0; i < TK_N; i++)
+            if (tkv[i].who[0])
+            {
+                memset(tkv, 0, sizeof tkv);
+                break;
+            }
         tkc = tkf = 0;
         return;
     }
@@ -1214,6 +1366,7 @@ static void tk_tick(void)
         }
     }
     tkc = tkf;
+    tk_free();
     if (g_client)
         tk_range();
     if (g_client)
@@ -1225,7 +1378,6 @@ static void tk_tick(void)
     while (tk_it < tk_ih)
     {
         static char s[1100];
-        static DWORD wt;
         memcpy(s, tk_in[tk_it & (TK_Q - 1)].s, 1100);
         s[1099] = 0;
         {
@@ -1239,23 +1391,43 @@ static void tk_tick(void)
             }
         }
         tk_lost = 0;
+        tk_away = 0;
+        static char s0[1100];
+        memcpy(s0, s, 1100);
         tk_do(s);
-        if (tk_lost)
+        if (tk_lost && !tk_away)
         {
-            DWORD nw = GetTickCount();
-            if (!wt)
-                wt = nw;
-            if (nw - wt < 2000)
-                break;
+            memcpy(tk_late, s0, 1100);
+            tk_lt = tk_l0 = GetTickCount();
         }
-        wt = 0;
+        else if (s0[1] == tk_late[1] && strchr("LOE", s0[0]))
+            tk_late[0] = 0;
         InterlockedIncrement(&tk_it);
+    }
+    if (tk_late[0])
+    {
+        DWORD nw = GetTickCount();
+        if (nw - tk_l0 > 2500)
+        {
+            tk_late[0] = 0;
+        }
+        else if (nw - tk_lt > 150)
+        {
+            static char s1[1100];
+            tk_lt = nw;
+            memcpy(s1, tk_late, 1100);
+            tk_lost = tk_away = 0;
+            tk_do(s1);
+            if (!tk_lost || tk_away)
+                tk_late[0] = 0;
+        }
     }
     static DWORD t;
     DWORD now = GetTickCount();
     if (g_hosting && now - t > 300)
     {
         t = now;
+        tk_newcomer(now);
         for (tkc = 0; tkc < TK_N; tkc++)
         {
             if (!g_tk.dlg)
@@ -1313,8 +1485,16 @@ static uint8_t* h_TkPlay(uint8_t* npc, uint8_t* cls, uint8_t* pc, void* dl)
     return o_TkPlay(npc, cls, pc, dl);
 }
 
+static void sv_hook(void);
+
 static void tk_hooks(void)
 {
+    sv_hook();
+    static const uint8_t tu[16] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x80, 0xB9, 0x68, 0x42, 0x00, 0x00, 0x00, 0x48, 0x8B, 0xD9},
+                         tv[16] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x80, 0xB9, 0x30, 0x31, 0x00, 0x00, 0x00, 0x48, 0x8B, 0xD9};
+    hook_fn("TurnA", 0x1FA2300, tu, 16, (void*)h_TkTurn0, (void**)&o_TkTurn[0]);
+    hook_fn("TurnB", 0x1FA2440, tu, 16, (void*)h_TkTurn1, (void**)&o_TkTurn[1]);
+    hook_fn("TurnC", 0x2094D00, tv, 16, (void*)h_TkTurn2, (void**)&o_TkTurn[2]);
     static const uint8_t pl[16] = {0x48, 0x89, 0x54, 0x24, 0x10, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x48, 0x8B, 0xEC};
     hook_fn("TalkPlay", 0x1FB03C0, pl, sizeof pl, (void*)h_TkPlay, (void**)&o_TkPlay);
     static const uint8_t sk[17] = {0x40, 0x55, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x33, 0xF6, 0x4C, 0x8B, 0xFA, 0x48, 0x8B, 0xE9};
@@ -1327,6 +1507,8 @@ static void tk_hooks(void)
     static const uint8_t b2[18] = {0x40, 0x55, 0x41, 0x55, 0x41, 0x57, 0x48, 0x8D, 0x6C, 0x24, 0xB9, 0x48, 0x81, 0xEC, 0xE0, 0, 0, 0};
     static const uint8_t sy[16] = {0x4C, 0x89, 0x44, 0x24, 0x18, 0x88, 0x54, 0x24, 0x10, 0x55, 0x53, 0x56, 0x41, 0x54, 0x41, 0x56};
     static const uint8_t hn[15] = {0x40, 0x53, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0xB1, 0x70, 0x3F, 0x00, 0x00};
+    static const uint8_t qu[15] = {0x40, 0x55, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x38, 0x45, 0x33, 0xED};
+    hook_fn("TalkQuiet", 0x1F25B50, qu, sizeof qu, (void*)h_TkQuiet, (void**)&o_TkQuiet);
     hook_fn("TalkHand", 0x1FB4690, hn, sizeof hn, (void*)h_TkHand, (void**)&o_TkHand);
     static const uint8_t ou[16] = {0x40, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x81, 0xA0, 0x00, 0x00, 0x00, 0x48, 0x8B, 0xF9};
     static const uint8_t so[16] = {0x40, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x80, 0xB9, 0xB8, 0x00, 0x00, 0x00, 0x02, 0x48, 0x8B, 0xF9};

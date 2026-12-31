@@ -765,10 +765,10 @@ static void np_tick(void)
     int mine = *(uint8_t**)q == np_w;
     if (g_np_msg && ix >= 0 && !(mine && np_index() == 1))
     {
-        static const char* const t[3] = {"The host has closed the server.", "You were banned from the server.",
-                                         "You were kicked from the server."};
+        static const char* const t[4] = {"The host has closed the server.", "You were banned from the server.",
+                                         "You were kicked from the server.", "Your server is saved. Continue it to try again."};
         int m = (int)InterlockedExchange(&g_np_msg, 0);
-        np_words(m > 1 ? "You left the server" : "Server Closed", t[m - 1], " ", " ", 1);
+        np_words(m > 3 ? "The story did not load" : m > 1 ? "You left the server" : "Server Closed", t[m - 1], " ", " ", 1);
         np_say = 1;
         np_show(pg, 1, 0);
         last = kb_index(pg);

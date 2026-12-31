@@ -8,7 +8,10 @@ static uint8_t* gx_next(int* i, CxF* f)
     {
         uint8_t* q = ch[k >> 16];
         uint8_t* o = q ? *(uint8_t**)(q + (size_t)(k & 0xFFFF) * 0x18) : NULL;
-        if (!o || !obj_live(o) || !f || !cx_fits(f, o))
+        if (!o || !obj_live(o) || !f)
+            continue;
+        int id = k < CX_SLOTS ? cx_id[k] : 0;
+        if ((!id || f->m[id] != 1) && !cx_fits(f, o))
             continue;
         *i = k + 1;
         return o;
@@ -122,6 +125,8 @@ static void gx_carter(uint8_t* me)
             de_call(o, "GetDialogueExitRange", q);
             s = kn++ & 7;
             k[s].o = o;
+            if (strstr(a, "Prelude"))
+                g_fc_npc = o;
             k[s].in = p[0] < 250 ? 250 : p[0];
             k[s].out = 700;
             const char* const vn[2] = {"DialogueRangeVolume", "DialogueExitRangeVolume"};
@@ -265,7 +270,10 @@ static void gx_shells(void)
     char a[80];
     while ((o = gx_next(&i, CX("StaticMeshComponent", 1))))
     {
-        if (!cb_is(o, "StaticMeshComponent") || de_member(o, "StaticMesh") != old)
+        static int so;
+        if (!so)
+            so = cb_prop(o, "StaticMesh");
+        if (!so || *(uint8_t**)(o + so) != old)
             continue;
         uint8_t* u = *(uint8_t**)(o + 0x20);
         if (!u || strncmp(cb_name(*(uint8_t**)(u + 0x10), a), "BP_GrenadeLauncher", 18))
@@ -676,6 +684,169 @@ static void gx_skiff(uint8_t* me)
     plog("The resting place can be travelled to");
 }
 
+static int rm_carter(const float* z);
+static uint8_t* wk_owner(uint8_t* o);
+
+static void gx_paper(uint8_t* me)
+{
+    static DWORD none;
+    static int gave;
+    static uint8_t* w;
+    if (g_client || g_solo || !g_hosting || g_trial || st_closed())
+    {
+        none = 0;
+        return;
+    }
+    if (w != actor_world(me))
+    {
+        w = actor_world(me);
+        none = 0;
+        gave = 0;
+    }
+    char c[80];
+    if (!strstr(cb_name(w, c), "FQ_Hotel") || gave > 3)
+        return;
+    int n;
+    uint8_t **a = (uint8_t**)tj_list(&n), *k = NULL, **d;
+    for (int i = 0; a && i < n; i++)
+        if (a[i] && obj_alive(a[i]) && !strcmp(cb_name(*(uint8_t**)(a[i] + 0x10), c), "BP_Prelude_Task_C"))
+            k = a[i];
+    if (!k)
+    {
+        none = 0;
+        return;
+    }
+    int got = 0, gone = 0, m = tj_subs(k, &d);
+    for (int i = 0; i < m; i++)
+        if (d[i] && obj_alive(d[i]))
+        {
+            cb_name(*(uint8_t**)(d[i] + 0x10), c);
+            if (!strcmp(c, "BP_Prelude_Subtask_E_C") && d[i][0x58] > 1)
+                got = 1;
+            if (!strcmp(c, "BP_Prelude_Subtask_H_C") && d[i][0x58] > 1)
+                gone = 1;
+        }
+    if (!got || gone)
+    {
+        none = 0;
+        return;
+    }
+    int j = 0;
+    uint8_t* o;
+    while ((o = gx_next(&j, CX("BP_Mission1_Blueprints_C", 1))))
+        if (obj_alive(o) && actor_world(o) == w)
+        {
+            uint8_t* ow = wk_owner(o);
+            if (ow == me || !rm_carter(wa_loc(me)) || (ow && rm_carter(wa_loc(ow))))
+            {
+                none = 0;
+                return;
+            }
+        }
+    DWORD now = GetTickCount();
+    if (!none)
+    {
+        none = now;
+        return;
+    }
+    if (now - none < 4000)
+        return;
+    none = 0;
+    gave++;
+    uint8_t* cl = de_load("/Game/DLC2/Blueprints/Interactables/Props/BP_Mission1_Blueprints.BP_Mission1_Blueprints_C");
+    o = cl ? gu_spawn(me, cl) : NULL;
+    int r = o ? wk_put(o, me) : -1;
+    if (o)
+        plog("The blueprints for Father Carter were gone, the host has them again");
+}
+
+static uint8_t* gx_code(const char* cls, int least)
+{
+    char a[80];
+    uint8_t* k = de_object(cls);
+    if (!k)
+        return NULL;
+    for (uint8_t* q = *(uint8_t**)(k + 0x48); !CB_BAD(q); q = *(uint8_t**)(q + 0x28))
+        if (!strncmp(cb_name(q, a), "ExecuteUbergraph", 16))
+            return *(int32_t*)(q + 0x68) >= least ? *(uint8_t**)(q + 0x60) : NULL;
+    return NULL;
+}
+
+static void gx_eyes(uint8_t* me)
+{
+    static uint8_t* at;
+    static int n;
+    uint8_t* w = actor_world(me);
+    if (at != w)
+    {
+        at = w;
+        n = 0;
+    }
+    if (!g_is_flat || n > 60)
+        return;
+    n++;
+    uint8_t* s = gx_code("BP_PlayerWakeup_C", 2200);
+    if (!s)
+        return;
+    n = 99;
+    int32_t to;
+    memcpy(&to, s + 560, 4);
+    if (s[559] == 0x06 && to == 2231 && s[628] == 0x0F)
+    {
+        to = 628;
+        memcpy(s + 560, &to, 4);
+    }
+}
+
+static void gx_henri(uint8_t* me)
+{
+    static uint8_t* at;
+    static int n;
+    uint8_t* w = actor_world(me);
+    if (at != w)
+    {
+        at = w;
+        n = 0;
+    }
+    if (!g_is_flat || n > 60)
+        return;
+    n++;
+    char a[80];
+    if (!strstr(cb_name(w, a), "PrologueCh2"))
+    {
+        n = 99;
+        return;
+    }
+    uint8_t* s = gx_code("PrologueCh2_Camp_DES_C", 6000);
+    if (!s)
+        return;
+    n = 99;
+    if (s[254] == 0x4F && s[264] == 0x19)
+        memset(s + 254, 0x0B, 10);
+}
+
+static void gx_menus(uint8_t* me)
+{
+    if (!(g_hosting || g_client) || g_solo)
+        return;
+    uint8_t* pc = gu_pc();
+    uint8_t* mine = pc ? *(uint8_t**)(pc + 0x2F08) : NULL;
+    if (!mine || !obj_alive(mine))
+        return;
+    int i = 0;
+    uint8_t* o;
+    while ((o = gx_next(&i, CX("BP_GamePausedUI_C", 1))))
+    {
+        if (o == mine || !obj_alive(o) || actor_world(o) != actor_world(me))
+            continue;
+        uint8_t p[16] = {0};
+        de_call(o, "K2_DestroyActor", p);
+        static int n;
+        if (n++ < 10)
+            plog("A second pause menu was on top of the first one, taken away");
+    }
+}
+
 static void gx_tick(void)
 {
     static DWORD t;
@@ -687,6 +858,9 @@ static void gx_tick(void)
     uint8_t* me = gu_pawn();
     if (!me)
         return;
+    gx_henri(me);
+    gx_eyes(me);
+    gx_menus(me);
     k = (k + 1) % 9;
     if (k == 0)
         gx_patricia(me);
@@ -700,7 +874,10 @@ static void gx_tick(void)
     else if (k == 7)
         gx_echo(me);
     else if (k == 2)
+    {
         gx_hands(me);
+        gx_paper(me);
+    }
     else if (k == 8)
         gx_flee(me);
     else if (k == 3)

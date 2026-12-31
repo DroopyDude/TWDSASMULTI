@@ -619,7 +619,7 @@ static void rd_ground(int open)
     uint8_t p[32] = {0};
     uint64_t e = gu_name(open ? "RE_OpenEleDoors" : "RE_CloseEleDoors");
     int n = 0;
-    for (int i = 0; i < nn; i++)
+    for (int i = cx_at(CX("LevelScriptActor", 1), 0); i < nn; i = cx_at(CX("LevelScriptActor", 1), i + 1))
     {
         uint8_t* q = ch[i >> 16];
         uint8_t* o = q ? *(uint8_t**)(q + (size_t)(i & 0xFFFF) * 0x18) : NULL;

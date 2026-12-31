@@ -260,10 +260,9 @@ static int cb_prop(uint8_t* obj, const char* name)
 
 static uint8_t* cb_held_by(uint8_t* item)
 {
-    static int rep, loc, tried;
-    if (!tried)
+    static int rep, loc;
+    if (!rep && !loc)
     {
-        tried = 1;
         rep = cb_prop(item, "RepHeldBy");
         loc = cb_prop(item, "LocalHeldBy");
     }
@@ -313,6 +312,7 @@ static void sc_event(uint8_t* o);
 static int tg_flask(uint8_t* o, uint8_t* f, void* parms);
 static int vf_skip(uint8_t* o, uint8_t* f);
 static int pz_skip(uint8_t* o, uint8_t* f, uint8_t* parms);
+static int ab_undying(uint8_t* o, int w, uint8_t* r);
 static int rv_tele(uint8_t* o, uint8_t* f, uint8_t* parms);
 static int wk_theirs(uint8_t* o, uint8_t* pawn);
 static void ge_event(uint8_t* o, uint8_t* f);
@@ -328,10 +328,31 @@ static int tm_pe(uint8_t* o, uint8_t* f, uint8_t* parms);
 static int hn_mine(uint8_t* o, uint8_t* f);
 static int sm_live;
 static void sm_see(uint8_t* o, uint8_t* f);
+static uint8_t* ns_bf;
+static void ns_after(uint8_t* a);
 static uint8_t* g_pe_flee;
 static void pe_stay(uint8_t* m, uint8_t* f, uint8_t* parms);
 static int gf_on;
 static void gf_pe(uint8_t* o, uint8_t* f);
+static uint8_t* gu_pc(void);
+static uint8_t* gu_pawn(void);
+
+static int cb_axe(uint8_t* o, uint8_t* f, uint8_t* p)
+{
+    if (!cb_names)
+        cb_find_names();
+    int w = cb_which(f);
+    if ((w != 1 && w != 2) || !cb_is(o, "BP_TWD_Axeman_C"))
+        return 0;
+    uint8_t **by = (uint8_t**)(p + 0x10), *was = *by, *l[8],
+            *who = w == 1 && g_hosting ? cb_source(l, cb_players(o, l), was, *(uint8_t**)(p + 0x18)) : NULL;
+    if (who && who != gu_pawn() && gu_pc())
+        *by = gu_pc();
+    o_PE(o, f, p);
+    *by = was;
+    ab_undying(o, w, p + *(uint16_t*)(f + 0xB8));
+    return 1;
+}
 
 static void h_PE2(void* obj, void* fn, void* parms)
 {
@@ -340,6 +361,13 @@ static void h_PE2(void* obj, void* fn, void* parms)
         gf_pe((uint8_t*)obj, f);
     if (sm_live && f && obj && GetCurrentThreadId() == g_main_tid)
         sm_see((uint8_t*)obj, f);
+    if (g_client && f && f == ns_bf && obj && GetCurrentThreadId() == g_main_tid)
+    {
+        ns_after((uint8_t*)obj);
+        o_PE(obj, fn, parms);
+        ns_after((uint8_t*)obj);
+        return;
+    }
     if (g_pe_flee && f == g_pe_flee && obj && parms && !g_client && GetCurrentThreadId() == g_main_tid)
     {
         o_PE(obj, fn, parms);
@@ -347,6 +375,9 @@ static void h_PE2(void* obj, void* fn, void* parms)
         return;
     }
     if (g_client && f && obj && f[0xB4] == 0 && GetCurrentThreadId() == g_main_tid && hn_mine((uint8_t*)obj, f))
+        return;
+    if (!g_client && f && obj && parms && (f[0xB4] == 11 || f[0xB4] == 12) && GetCurrentThreadId() == g_main_tid &&
+        cb_axe((uint8_t*)obj, f, (uint8_t*)parms))
         return;
     if (g_trial && f && obj && parms && GetCurrentThreadId() == g_main_tid && tm_pe((uint8_t*)obj, f, (uint8_t*)parms))
         return;

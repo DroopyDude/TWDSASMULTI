@@ -1096,6 +1096,7 @@ static void st_paper(int back)
     {
         uint8_t* c = de_load(p);
         uint8_t* o = c ? gu_spawn(me, c) : NULL;
+        plog("The blueprints were missing after the fall, the host has them again");
         if (o)
             wk_put(o, me);
     }

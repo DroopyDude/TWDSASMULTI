@@ -927,7 +927,7 @@ static void EOS_CALL vo_on_join(const EOS_Lobby_JoinLobbyCallbackInfo* d)
         snprintf(vo_lobby, sizeof vo_lobby, "%s", d->LobbyId);
         vo_mine = 1;
     }
-    else
+    else if (vo_tries < 5)
         plog("Could not join voice chat: %s", ev_rs(d->ResultCode));
 }
 
@@ -961,7 +961,7 @@ static void vo_step(DWORD now)
         if (vo_lobby[0])
             vo_leave();
     }
-    else if (!vo_lobby[0] && !vo_join_busy && ev_det && vo_tries < 4 && (!vo_join_t || now - vo_join_t > 10000))
+    else if (!vo_lobby[0] && !vo_join_busy && ev_det && (!vo_join_t || now - vo_join_t > (vo_tries < 4 ? 10000u : 60000u)))
     {
         vo_join_busy = 1;
         vo_join_t = now;

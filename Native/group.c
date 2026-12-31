@@ -407,12 +407,18 @@ static void ge_hear(const char* name);
 static void ge_run(void);
 static int ex_do(char k, char** f, int n);
 static void ck_away(uint8_t* c);
+static void sv_hear(char** f, int n);
 
 static void gr_do(char** f, int n)
 {
     if (n < 3)
         return;
     char k = f[1][0];
+    if (k == 's')
+    {
+        sv_hear(f, n);
+        return;
+    }
     if (ex_do(k, f, n))
         return;
     if (k == 'E')
@@ -528,7 +534,7 @@ static void gr_doors(int want)
     int nn = *(int32_t*)(g_base + 0x69D50A4);
     int all = 0;
     static int sh, lk;
-    for (int i = 0; i < nn && gr_locks < 24; i++)
+    for (int i = cx_at(CX("TWDGripPhysicsDoor", 1), 0); i < nn && gr_locks < 24; i = cx_at(CX("TWDGripPhysicsDoor", 1), i + 1))
     {
         uint8_t* q = ch[i >> 16];
         uint8_t* o = q ? *(uint8_t**)(q + (size_t)(i & 0xFFFF) * 0x18) : NULL;
@@ -638,6 +644,8 @@ static void gr_tick(void)
     {
         if (gw.on)
             gw.on = 0;
+        if (gr_locks)
+            gr_doors(0);
         return;
     }
     uint8_t* w = actor_world(me);

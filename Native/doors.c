@@ -9,6 +9,7 @@ typedef struct
     DWORD tail;
     char who[2][40];
     DWORD wt[2], at, sent;
+    uint8_t* by[4];
 } DrDoor;
 
 static DrDoor dr[160];
@@ -241,6 +242,99 @@ static void dr_hear(char** f, int n)
     }
 }
 
+static void dr_father(uint8_t* me, uint8_t* w, DWORD now)
+{
+    static uint8_t* at;
+    static DWORD t, in;
+    static int done;
+    if (now - t < 2000)
+        return;
+    t = now;
+    if (at != w)
+    {
+        at = w;
+        in = 0;
+        done = 0;
+    }
+    if (done || g_fc_w == w || !rm_ishere(RM_CARTER))
+        return;
+    if (!g_fc_npc || !obj_alive(g_fc_npc) || actor_world(g_fc_npc) != w || st_closed())
+        return;
+    float* c = wa_loc(g_fc_npc);
+    uint8_t* l[8];
+    int k = cb_players(me, l), by = 0;
+    for (int i = 0; c && i < k; i++)
+    {
+        float* z = wa_loc(l[i]);
+        if (z && hn_gap(z, c) < 300)
+            by = 1;
+    }
+    if (rt.t && now - rt.t < 4000)
+        by = 0;
+    if (by)
+        in += 2;
+    if (in < 40)
+        return;
+    char n[90];
+    for (int i = 0; i < dr_n; i++)
+        if (obj_alive(dr[i].a) && strstr(cb_name(dr[i].a, n), "FatherCarter_Door"))
+        {
+            done = 1;
+            if (fo_flag(dr[i].a, "IsDoorLocked") == 1)
+            {
+                dr_open(&dr[i]);
+                plog("Father Carter never said a word, his door is open now");
+            }
+        }
+}
+
+static void dr_pass(uint8_t* me, DWORD now)
+{
+    static DWORD t;
+    if (now - t < 700)
+        return;
+    t = now;
+    uint8_t* l[8];
+    int k = cb_players(me, l);
+    for (int i = 0; i < k; i++)
+    {
+        if (l[i] == me)
+            continue;
+        float* z = wa_loc(l[i]);
+        uint8_t* cap = *(uint8_t**)(l[i] + 0x138);
+        if (!z || !cap || !obj_alive(cap))
+            continue;
+        for (int j = 0; j < dr_n; j++)
+        {
+            uint8_t* a = dr[j].a;
+            float* c = obj_alive(a) ? wa_loc(a) : NULL;
+            if (!c || fabsf(c[0] - z[0]) > 600 || fabsf(c[1] - z[1]) > 600 || fabsf(c[2] - z[2]) > 500)
+                continue;
+            int e = -1, had = 0;
+            for (int q = 0; q < 4; q++)
+            {
+                if (dr[j].by[q] == l[i])
+                    had = 1;
+                else if (e < 0 && (!dr[j].by[q] || !obj_alive(dr[j].by[q])))
+                    e = q;
+            }
+            if (had || e < 0)
+                continue;
+            dr[j].by[e] = l[i];
+            uint8_t* m = de_member(a, "SM_Door");
+            uint8_t p[32] = {0};
+            *(uint8_t**)p = a;
+            p[8] = 1;
+            int r = de_call(cap, "IgnoreActorWhenMoving", p);
+            memset(p, 0, 32);
+            *(uint8_t**)p = l[i];
+            p[8] = 1;
+            if (m && obj_alive(m))
+                r += de_call(m, "IgnoreActorWhenMoving", p) * 2;
+        }
+    }
+}
+
 static void dr_tick(void)
 {
     static DWORD lt, t, rt;
@@ -255,6 +349,9 @@ static void dr_tick(void)
         lt = now;
         dr_list(w);
     }
+    if (g_hosting)
+        dr_father(me, w, now);
+    dr_pass(me, now);
     if (dr_drive)
         for (int i = 0; i < dr_n; i++)
         {

@@ -139,6 +139,14 @@ static int hi_tf(uint8_t* o, const char* fn, HiTf* t)
 
 static int sk_find(uint8_t* w, const float* z, uint8_t** out, int cap)
 {
+    static uint8_t *km[4096], *kw;
+    static uint8_t kv[4096];
+    static int so;
+    if (kw != w)
+    {
+        kw = w;
+        memset(km, 0, sizeof km);
+    }
     int n = 0;
     float d[8];
     uint8_t* o;
@@ -146,11 +154,19 @@ static int sk_find(uint8_t* w, const float* z, uint8_t** out, int cap)
     char a[80];
     while ((o = gx_next(&i, CX("StaticMeshComponent", 1))))
     {
-        if (!obj_live(o))
+        if (!so)
+            so = cb_prop(o, "StaticMesh");
+        uint8_t* m = so ? *(uint8_t**)(o + so) : NULL;
+        if (!m)
             continue;
-        uint8_t* m = de_member(o, "StaticMesh");
-        if (!m || !obj_alive(m) || !strstr(cb_name(m, a), "Skiff") || strstr(a, "Tarp") || strstr(a, "Ground") || strstr(a, "Motor") ||
-            strstr(a, "Engine"))
+        int h = (int)(((uintptr_t)m >> 4) & 4095);
+        if (km[h] != m)
+        {
+            km[h] = m;
+            cb_name(m, a);
+            kv[h] = strstr(a, "Skiff") && !strstr(a, "Tarp") && !strstr(a, "Ground") && !strstr(a, "Motor") && !strstr(a, "Engine");
+        }
+        if (!kv[h] || !obj_alive(m) || !strstr(cb_name(m, a), "Skiff"))
             continue;
         uint8_t* own = *(uint8_t**)(o + 0x20);
         if (!own || !obj_live(own) || !cb_is(own, "Actor") || actor_world(own) != w)
@@ -699,7 +715,7 @@ static void hi_take(void)
     hi_t = GetTickCount();
     uint8_t** ch = *(uint8_t***)(g_base + 0x69D5090);
     int nn = *(int32_t*)(g_base + 0x69D50A4);
-    for (int i = 0; i < nn && hi_n < 16; i++)
+    for (int i = cx_at(CX("SDIHeldActor", 1), 0); i < nn && hi_n < 16; i = cx_at(CX("SDIHeldActor", 1), i + 1))
     {
         uint8_t* q = ch[i >> 16];
         uint8_t* o = q ? *(uint8_t**)(q + (size_t)(i & 0xFFFF) * 0x18) : NULL;
@@ -819,6 +835,7 @@ static void hi_give(const char* who)
         uint8_t* o = c ? tr_spawn(c, t, 0) : NULL;
         if (!o)
         {
+            snprintf(e->path, 230, "%s", path);
             continue;
         }
         if (e->dur > 0)

@@ -17,20 +17,17 @@ static uint8_t* de_find(const char* fn, const char* outer)
     char a[80];
     if (!cb_names || !chunks)
         return NULL;
-    for (int i = 0; i < n; i++)
+    CxF* cf = CX("Class", 2);
+    for (int i = cx_at(cf, 0); i < n; i = cx_at(cf, i + 1))
     {
         uint8_t* c = chunks[i >> 16];
-        if (!c)
+        uint8_t* o = c ? *(uint8_t**)(c + (size_t)(i & 0xFFFF) * 0x18) : NULL;
+        if (!o || !obj_live(o) || _stricmp(cb_name(o, a), outer) || !*(uint8_t**)(o + 0x10) ||
+            !strstr(cb_name(*(uint8_t**)(o + 0x10), a), "Class"))
             continue;
-        uint8_t* o = *(uint8_t**)(c + (size_t)(i & 0xFFFF) * 0x18);
-        if (!o)
-            continue;
-        uint8_t* cls = *(uint8_t**)(o + 0x10);
-        uint8_t* out = *(uint8_t**)(o + 0x20);
-        if (!cls || !out || _stricmp(cb_name(o, a), fn))
-            continue;
-        if (!strcmp(cb_name(cls, a), "Function") && !_stricmp(cb_name(out, a), outer))
-            return o;
+        for (uint8_t* f = *(uint8_t**)(o + 0x48); !CB_BAD(f); f = *(uint8_t**)(f + 0x28))
+            if (!_stricmp(cb_name(f, a), fn))
+                return f;
     }
     return NULL;
 }
@@ -304,6 +301,8 @@ static void h_RestartYes(void* ctx, void* stack, void* res)
 }
 
 static uint8_t* de_object_find(const char* name);
+#define lk_note de_object_find
+static int de_loads;
 
 static uint8_t* de_object(const char* name)
 {
@@ -311,20 +310,41 @@ static uint8_t* de_object(const char* name)
     {
         char n[60];
         uint8_t* o;
-    } c[24];
+    } c[64];
 
     static int k;
-    for (int i = 0; i < 24; i++)
+    for (int i = 0; i < 64; i++)
         if (c[i].o && !strcmp(c[i].n, name))
         {
             if (obj_alive(c[i].o))
                 return c[i].o;
             c[i].o = NULL;
         }
-    uint8_t* o = de_object_find(name);
+    uint32_t nh = 2166136261u;
+    for (const char* q = name; *q; q++)
+        nh = (nh ^ (uint8_t)*q) * 16777619u;
+
+    static struct
+    {
+        uint32_t h;
+        DWORD t;
+        int l;
+    } no[64];
+
+    int ni = nh & 63;
+    DWORD nw = GetTickCount();
+    if (no[ni].h == nh && no[ni].l == de_loads && nw - no[ni].t < 250)
+        return NULL;
+    uint8_t* o = lk_note(name);
+    if (!o)
+    {
+        no[ni].h = nh;
+        no[ni].t = nw;
+        no[ni].l = de_loads;
+    }
     if (o)
     {
-        int i = k++ % 24;
+        int i = k++ % 64;
         snprintf(c[i].n, 60, "%s", name);
         c[i].o = o;
     }
@@ -607,6 +627,7 @@ static void de_link(uint8_t* self)
 }
 
 static uint8_t* g_ghost[32];
+static uint64_t gu_name(const char* s);
 
 static void de_ghost_hands(void)
 {
@@ -622,6 +643,10 @@ static void de_ghost_hands(void)
         scan = now;
         memset(g_ghost, 0, sizeof g_ghost);
         int k = 0;
+        static uint32_t id[3];
+        for (int i = 0; i < 3; i++)
+            if (!id[i])
+                id[i] = (uint32_t)gu_name(nm[i]);
         uint8_t** chunks = *(uint8_t***)(g_base + 0x69D5090);
         int n = *(int32_t*)(g_base + 0x69D50A4);
         for (int i = cx_at(CX("MeshComponent", 1), 0); cb_names && chunks && i < n && k < 32; i = cx_at(CX("MeshComponent", 1), i + 1))
@@ -633,8 +658,8 @@ static void de_ghost_hands(void)
             uint8_t* own = *(uint8_t**)(o + 0x20);
             if (!own)
                 continue;
-            cb_name(o, a);
-            if (strcmp(a, nm[0]) && strcmp(a, nm[1]) && strcmp(a, nm[2]))
+            uint32_t ix = *(uint32_t*)(o + 0x18);
+            if (ix != id[0] && ix != id[1] && ix != id[2])
                 continue;
             if (!obj_alive(o) || strncmp(cb_name(*(uint8_t**)(own + 0x10), b), "BP_BaseVR3PlayerHand_", 21) ||
                 !strncmp(cb_name(own, b), "Default__", 9))
@@ -897,6 +922,7 @@ static int de_bit(uint8_t* o, const char* name, int on)
 
 static uint8_t* de_load(const char* path)
 {
+    de_loads++;
     uint8_t* k = de_object("Default__KismetSystemLibrary");
     uint8_t* f1 = de_method(k, "MakeSoftClassPath");
     uint8_t* f2 = de_method(k, "Conv_SoftClassPathToSoftClassRef");
@@ -925,6 +951,7 @@ static uint8_t* de_load(const char* path)
 
 static uint8_t* de_load_asset(const char* path)
 {
+    de_loads++;
     uint8_t* k = de_object("Default__KismetSystemLibrary");
     uint8_t* f1 = de_method(k, "MakeSoftObjectPath");
     uint8_t* f2 = de_method(k, "Conv_SoftObjPathToSoftObjRef");

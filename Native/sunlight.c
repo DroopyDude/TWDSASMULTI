@@ -83,6 +83,12 @@ static void dl_send(int only_time)
             continue;
         l += snprintf(m + l, sizeof m - l, "%s,", s);
     }
+    static char prev[1000];
+    if (strcmp(m, prev))
+    {
+        snprintf(prev, sizeof prev, "%s", m);
+        return;
+    }
     if (!strcmp(m, last) && now - lt < 9000)
         return;
     snprintf(last, sizeof last, "%s", m);

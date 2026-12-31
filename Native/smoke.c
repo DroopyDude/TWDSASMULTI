@@ -151,6 +151,10 @@ static void sg_ready(uint8_t* me, DWORD now)
             return;
         }
     }
+    if (sg_sheet(&sg_w[sg_wn], sg_wn))
+        sg_wn++;
+    else
+        bad++;
 }
 
 static float sg_rnd(void)
@@ -312,7 +316,7 @@ static int sg_head(uint8_t* pawn, float* at, float* q)
     return 1;
 }
 
-static uint8_t* sg_copy(uint8_t* pawn, const char* cls)
+static uint8_t* sg_copyn(uint8_t* pawn, const char* cls, int k)
 {
     uint8_t* y = sg_sync(pawn);
     char n[80];
@@ -322,10 +326,15 @@ static uint8_t* sg_copy(uint8_t* pawn, const char* cls)
                 for (int j = 0; j < cl_v[i].n; j++)
                 {
                     uint8_t* c = cl_v[i].c[j];
-                    if (c && obj_alive(c) && !strcmp(cb_name(*(uint8_t**)(c + 0x10), n), cls))
+                    if (c && obj_alive(c) && !strcmp(cb_name(*(uint8_t**)(c + 0x10), n), cls) && !k--)
                         return c;
                 }
     return NULL;
+}
+
+static uint8_t* sg_copy(uint8_t* pawn, const char* cls)
+{
+    return sg_copyn(pawn, cls, 0);
 }
 
 static int sg_part(uint8_t* o, const char* part, float* at)

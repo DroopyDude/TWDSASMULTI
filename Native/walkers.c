@@ -25,9 +25,13 @@ static void wa_blade(void);
 static void wa_pace(void);
 static int wa_unwound(int all);
 static int g_wa_clean;
+static void ez_tick(void);
+static void tun_tick(void);
 
 static void wa_tick(void)
 {
+    ez_tick();
+    tun_tick();
     if (g_client && g_wa_clean)
         wa_unwound(0);
     wa_views();
@@ -540,15 +544,21 @@ static void wa_blade(void)
         wa_blade1(g_sk[SK_PROP][i]);
 }
 
+#define WA_PC 160
+
 typedef struct
 {
     uint8_t* o;
     float p[8][2], v[2];
     DWORD t[8], last;
     int n;
+    float seen[4], e[4], iv, lag;
+    double at, st[8], lt;
+    float sp[8][4];
+    int sn, on;
 } WaPc;
 
-static WaPc wa_pc[96];
+static WaPc wa_pc[WA_PC];
 static void (*o_WalkAnim)(uint8_t*, float);
 
 static int wa_mode(uint8_t* mv)
@@ -567,7 +577,7 @@ static void h_WalkAnim(uint8_t* an, float dt)
     {
         uint8_t *o = *(uint8_t**)(an + 0xB60), *mv = *(uint8_t**)(an + 0xB68);
         if (o && mv)
-            for (int j = 0; j < 96; j++)
+            for (int j = 0; j < WA_PC; j++)
                 if (wa_pc[j].o == o)
                 {
                     if (GetTickCount() - wa_pc[j].last < 1500)
@@ -751,6 +761,190 @@ static void wa_hook(void)
     hook_fn("WalkersOfOthers", 0x1F616A0, b, 15, (void*)h_WalkAnim, (void**)&o_WalkAnim);
 }
 
+static double sm_now(void);
+static int ws_off;
+
+static int ws_on(uint8_t* o)
+{
+    for (int j = 0; j < WA_PC; j++)
+        if (wa_pc[j].o == o)
+            return wa_pc[j].on;
+    return 0;
+}
+
+static int pr_rl, pr_rr;
+
+static float ws_turn(float d)
+{
+    d = fmodf(d, 360);
+    return d > 180 ? d - 360 : d < -180 ? d + 360 : d;
+}
+
+static void ws_put(uint8_t* o, uint8_t* ms, const float* e, float yaw, int up)
+{
+    static int bo, br;
+    static uint8_t *fc, *f;
+    if (!bo)
+    {
+        bo = cb_prop(o, "BaseTranslationOffset");
+        br = cb_prop(o, "BaseRotationOffset");
+    }
+    if (!bo || !br)
+        return;
+    uint8_t* c0 = *(uint8_t**)(ms + 0x10);
+    if (c0 != fc)
+    {
+        fc = c0;
+        f = de_method(ms, "K2_SetRelativeLocationAndRotation");
+    }
+    if (!f)
+        return;
+    float a = yaw * .0174533f, c = cosf(a), s = sinf(a), *q = (float*)(o + br),
+          by = atan2f(2 * (q[3] * q[2] + q[0] * q[1]), 1 - 2 * (q[1] * q[1] + q[2] * q[2])) * 57.29578f;
+    uint8_t p[256] = {0};
+    static int al, ar, at;
+    if (!at)
+    {
+        al = ob_at(f, "NewLocation");
+        ar = ob_at(f, "NewRotation");
+        at = ob_at(f, "bTeleport");
+    }
+    float *b = (float*)(o + bo), *n = (float*)(p + al), *r = (float*)(p + ar), *was = (float*)(ms + pr_rr);
+    n[0] = b[0] + e[0] * c + e[1] * s;
+    n[1] = b[1] - e[0] * s + e[1] * c;
+    n[2] = up ? b[2] + e[2] : ((float*)(ms + pr_rl))[2];
+    r[0] = was[0];
+    r[1] = by + e[3];
+    r[2] = was[2];
+    p[at] = 1;
+    o_PE(ms, f, p);
+}
+
+static void ws_add(WaPc* c, double t, const float* z)
+{
+    if (c->sn == 8)
+    {
+        memmove(c->st, c->st + 1, sizeof c->st[0] * 7);
+        memmove(c->sp, c->sp + 1, sizeof c->sp[0] * 7);
+        c->sn = 7;
+    }
+    if (c->sn && t <= c->st[c->sn - 1])
+        t = c->st[c->sn - 1] + 1;
+    c->st[c->sn] = t;
+    memcpy(c->sp[c->sn++], z, 16);
+}
+
+static void ws_step(WaPc* c, uint8_t* o, uint8_t* mv, const float* me, double now, int man)
+{
+    uint8_t* rt = *(uint8_t**)(o + 0x138);
+    if (!rt)
+        return;
+    if (!pr_rr || !pr_rl)
+    {
+        pr_rl = cb_prop(rt, "RelativeLocation");
+        pr_rr = cb_prop(rt, "RelativeRotation");
+        if (!pr_rl || !pr_rr)
+            return;
+    }
+    float* l = wa_loc(o);
+    float z[4] = {l[0], l[1], l[2], *(float*)(rt + pr_rr + 4)}, x = z[0] - me[0], y = z[1] - me[1], dt = c->lt ? (float)(now - c->lt) : 0;
+    c->lt = now;
+    if (!c->sn)
+    {
+        ws_add(c, now, z);
+        memcpy(c->seen, z, 16);
+        c->at = now;
+        c->iv = 30;
+        c->lag = 45;
+        return;
+    }
+    float d = hypotf(z[0] - c->seen[0], z[1] - c->seen[1]), u = fabsf(z[2] - c->seen[2]), w = fabsf(ws_turn(z[3] - c->seen[3]));
+    if (d > .05f || u > .3f || w > .2f)
+    {
+        double g = now - c->at;
+        if (d > 250 || u > 250)
+        {
+            c->sn = 0;
+            ws_add(c, now, z);
+        }
+        else if (g > 220)
+        {
+            double was = now - c->iv;
+            if (was > c->st[c->sn - 1])
+                ws_add(c, was, c->seen);
+            ws_add(c, now, z);
+        }
+        else
+        {
+            c->iv += ((float)g - c->iv) * .12f;
+            double t = c->st[c->sn - 1] + c->iv;
+            t += (now - t) * .25;
+            if (fabs(now - t) > 90)
+                t = now;
+            ws_add(c, t, z);
+        }
+        c->at = now;
+        memcpy(c->seen, z, 16);
+    }
+    float want = c->iv * 1.7f + 8;
+    if (want < 22)
+        want = 22;
+    if (want > 190)
+        want = 190;
+    c->lag += (want - c->lag) * (dt > 0 ? 1 - expf(-dt / 700) : 0);
+    uint8_t* ms = de_member(o, "Mesh");
+    if (!ms || !obj_alive(ms))
+        return;
+    int dead = tg_dead(o);
+    int go = !ws_off && !dead && cb_is(o, "TWDCharacter") && !cb_is(o, "TWDPlayerCharacter") && x * x + y * y < 4000.f * 4000.f &&
+             fo_flag(mv, "IsComponentTickEnabled") != 1 && !wt_busy(o) && fo_flag(o, "IsRagdollActive") != 1;
+    float e[4] = {0};
+    if (go)
+    {
+        double t = now - c->lag;
+        int i = c->sn - 1;
+        while (i > 0 && c->st[i] > t)
+            i--;
+        float* a = c->sp[i];
+        float k = 0, *b = a;
+        if (i + 1 < c->sn && t > c->st[i])
+        {
+            b = c->sp[i + 1];
+            k = (float)((t - c->st[i]) / (c->st[i + 1] - c->st[i]));
+        }
+        for (int j = 0; j < 3; j++)
+            e[j] = a[j] + (b[j] - a[j]) * k - z[j];
+        e[3] = ws_turn(a[3] + ws_turn(b[3] - a[3]) * k - z[3]);
+        if (fabsf(e[0]) + fabsf(e[1]) > 260)
+            memset(e, 0, sizeof e);
+    }
+    else
+    {
+        if (!c->on)
+            return;
+        if (dead || fo_flag(o, "IsRagdollActive") == 1)
+        {
+            c->on = 0;
+            return;
+        }
+        float k = expf(-dt / 60);
+        for (int j = 0; j < 4; j++)
+            e[j] = c->e[j] * k;
+    }
+    float big = fabsf(e[0]) + fabsf(e[1]) + fabsf(e[2]) + fabsf(e[3]);
+    if (big < .05f)
+    {
+        if (!c->on)
+            return;
+        memset(e, 0, sizeof e);
+        c->on = 0;
+    }
+    else
+        c->on = 1;
+    memcpy(c->e, e, sizeof e);
+    ws_put(o, ms, e, z[3], man);
+}
+
 static void wa_pace(void)
 {
     WaPc* l = wa_pc;
@@ -762,6 +956,7 @@ static void wa_pace(void)
         return;
     uint8_t* w = actor_world(me);
     DWORD now = GetTickCount();
+    double wn = sm_now();
     uint8_t* pl[8];
     int pn = -1;
     for (int k = 0; k < 2; k++)
@@ -783,7 +978,7 @@ static void wa_pace(void)
                     return;
             }
             int e = -1, f = -1;
-            for (int j = 0; j < 96; j++)
+            for (int j = 0; j < WA_PC; j++)
             {
                 if (l[j].o == o)
                 {
@@ -830,6 +1025,8 @@ static void wa_pace(void)
                 if (fabsf(c->v[0]) + fabsf(c->v[1]) < 4)
                     c->v[0] = c->v[1] = 0;
             }
+            if (!cb_is(o, "TWDPlayerCharacter"))
+                ws_step(c, o, mv, wa_loc(me), wn, k);
             if (fo_flag(mv, "IsComponentTickEnabled") == 1)
                 continue;
             float* v = (float*)(mv + ve);

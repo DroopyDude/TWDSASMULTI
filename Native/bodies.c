@@ -371,6 +371,9 @@ static void dy_tick(void)
                         if (dy_l[j].died - dy_l[k].died > 0x80000000u)
                             k = j;
                     b = &dy_l[k];
+                    uint8_t* om = b->loose ? de_member(b->o, "Mesh") : NULL;
+                    if (om && obj_alive(om))
+                        dy_loose(om, b, 0);
                 }
                 memset(b, 0, sizeof *b);
                 b->o = o;

@@ -27,7 +27,7 @@ typedef struct
     int8_t arm[OB_BONES], tw[OB_BONES], face[OB_BONES];
 } ObSec;
 
-static ObSec* g_ob[OB_SECS * 5];
+static ObSec* g_ob[OB_SECS * 8];
 static int g_obn;
 
 static void q_mul(const float* a, const float* b, float* o)
@@ -138,6 +138,49 @@ static int ob_sock(uint8_t* c, uint64_t name, ObT* out)
     o_PE(c, f, p);
     memcpy(out, p + r, 48);
     return 1;
+}
+
+static uint32_t ob_fr = 1;
+
+static struct
+{
+    uint8_t* c;
+    uint64_t n;
+    uint32_t f;
+    int ok;
+    ObT t;
+} ob_sc[2048];
+
+static int ob_sockc(uint8_t* c, uint64_t name, ObT* out)
+{
+    uint32_t h = (uint32_t)((((uint64_t)(uintptr_t)c >> 4) ^ name * 0x9E3779B97F4A7C15ull) * 0xD6E8FEB86659FD93ull >> 53);
+    int e = -1;
+    for (int k = 0; k < 6; k++)
+    {
+        int j = (h + k) & 2047;
+        if (ob_sc[j].f != ob_fr)
+        {
+            if (e < 0)
+                e = j;
+            continue;
+        }
+        if (ob_sc[j].c == c && ob_sc[j].n == name)
+        {
+            memcpy(out, &ob_sc[j].t, sizeof(ObT));
+            return ob_sc[j].ok;
+        }
+    }
+    int r = ob_sock(c, name, out);
+    if (e >= 0)
+    {
+        ob_sc[e].c = c;
+        ob_sc[e].n = name;
+        ob_sc[e].f = ob_fr;
+        ob_sc[e].ok = r;
+        if (r)
+            memcpy(&ob_sc[e].t, out, sizeof(ObT));
+    }
+    return r;
 }
 
 static int ob_index(uint8_t* c, uint64_t name)
@@ -962,7 +1005,7 @@ static void ob_pose(ObSec* s, uint8_t* leader, int headless)
             }
         }
         else
-            got[i] = s->has[i] && !s->face[i] ? (uint8_t)ob_sock(leader, s->name[i], &L[i]) : 0;
+            got[i] = s->has[i] && !s->face[i] ? (uint8_t)ob_sockc(leader, s->name[i], &L[i]) : 0;
     if (!own)
         for (int i = 0; i < s->n; i++)
             if (got[i])
@@ -1972,6 +2015,81 @@ static int vb_fingertip(float* v)
 static uint8_t* g_ob_sync[8];
 static int g_ob_syncs;
 
+static void ob_kill(uint8_t* c)
+{
+    if (!c || !obj_alive(c))
+        return;
+    ob_flag(c, "SetHiddenInGame", 1);
+    uint8_t* a = *(uint8_t**)(c + 0x20);
+    if (!a || !obj_alive(a))
+        return;
+    uint8_t q[32] = {0};
+    memcpy(q, &a, 8);
+    de_call(c, "K2_DestroyComponent", q);
+}
+
+static int ob_worn(uint8_t* c)
+{
+    static int hb = -2;
+    if (hb == -2)
+        hb = ob_byte(c, "bHiddenInGame");
+    if (!ob_bool(c, hb))
+        return 1;
+    uint8_t q[16] = {0};
+    return !de_call(c, "IsComponentTickEnabled", q) || q[0];
+}
+
+static void ob_rags(void)
+{
+    static uint8_t* was[24];
+    static int wn;
+    static DWORD t;
+    DWORD now = GetTickCount();
+    if (now - t < 1500)
+        return;
+    t = now;
+    uint8_t* n[24];
+    int nn = 0, c = 0;
+    for (int i = 0; i < g_skn[SK_SEC]; i++)
+    {
+        uint8_t* o = g_sk[SK_SEC][i];
+        if (!obj_alive(o) || !cb_is(*(uint8_t**)(o + 0x20), "BP_MPPlayerSync_C") || ob_worn(o))
+            continue;
+        int old = 0;
+        for (int k = 0; k < wn; k++)
+            old |= was[k] == o;
+        if (!old)
+        {
+            if (nn < 24)
+                n[nn++] = o;
+            continue;
+        }
+        uint8_t* act = *(uint8_t**)(o + 0x20);
+        uint8_t *h, *l[24];
+        int m = 0, j = 0;
+        static uint64_t tag;
+        static int tg;
+        if (!tag)
+            tag = gu_name("TWDMPSec");
+        if (!tg)
+            tg = cb_prop(o, "ComponentTags");
+        while (tg && m < 24 && (h = gx_next(&j, CX("StaticMeshComponent", 0))))
+        {
+            if (*(uint8_t**)(h + 0x20) != act || !obj_alive(h) || *(int32_t*)(h + tg + 8) != 1)
+                continue;
+            uint64_t* v = *(uint64_t**)(h + tg);
+            if (v && v[0] == tag && !ob_worn(h))
+                l[m++] = h;
+        }
+        for (int k = 0; k < m; k++)
+            ob_kill(l[k]);
+        ob_kill(o);
+        c += m + 1;
+    }
+    memcpy(was, n, sizeof n);
+    wn = nn;
+}
+
 static void ob_find(void)
 {
     static int round;
@@ -1986,15 +2104,15 @@ static void ob_find(void)
             continue;
         if (s->ok == 2)
             arm_drop(s);
-        else if (s->p && obj_alive(s->p))
-            ob_flag(s->p, "SetHiddenInGame", 1);
-        if (s->p2 && obj_alive(s->p2))
-            ob_flag(s->p2, "SetHiddenInGame", 1);
+        else
+            ob_kill(s->p);
+        ob_kill(s->p2);
         free(s);
         g_ob[i--] = g_ob[--g_obn];
     }
+    ob_rags();
     uint8_t* me = gu_pawn();
-    for (int i = 0; i < g_skn[SK_SEC] && g_obn < OB_SECS * 5; i++)
+    for (int i = 0; i < g_skn[SK_SEC] && g_obn < OB_SECS * 8; i++)
     {
         uint8_t* o = g_sk[SK_SEC][i];
         if (!obj_alive(o))
@@ -2027,7 +2145,7 @@ static void ob_find(void)
         if (s->ok)
         {
             ob_flag(o, "SetVisibility", 0);
-            if (arm_for(s->mesh) && g_obn < OB_SECS * 5)
+            if (arm_for(s->mesh) && g_obn < OB_SECS * 8)
             {
                 ObSec* a = (ObSec*)calloc(1, sizeof *a);
                 if (a)
@@ -2127,6 +2245,11 @@ static void ob_alone(uint8_t* me)
     }
     if (now - born < 2500 || g_solo != 1)
         return;
+    {
+        char lv[80];
+        if (g_is_flat && strstr(cb_name(wd, lv), "PrologueCh2"))
+            return;
+    }
     char own[24] = "", all[400];
     lb_init();
     if (g_solo_host)
@@ -2215,6 +2338,7 @@ static void ob_late(void)
         any |= g_ob[i]->own && g_ob[i]->ok == 1 && g_ob[i]->seen;
     if (!any)
         return;
+    ob_fr++;
     vb_calc(mm);
     if (!g_vb.on)
         return;
@@ -2236,8 +2360,12 @@ static void sc_last(void);
 
 static void h_Draw(void* a, void* b, void* c)
 {
+    LARGE_INTEGER x0, x1;
+    QueryPerformanceCounter(&x0);
     ob_late();
     sc_last();
+    QueryPerformanceCounter(&x1);
+    g_mod_x += x1.QuadPart - x0.QuadPart;
     o_Draw(a, b, c);
 }
 
@@ -2418,6 +2546,7 @@ static void bw_tick(uint8_t* me)
 
 static void ob_run(void)
 {
+    ob_fr++;
     ob_link();
     if (ob_in() && !g_ob_off && cb_names)
         bw_tick(gu_pawn());

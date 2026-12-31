@@ -1175,6 +1175,76 @@ static void ev_give(int i, uint8_t* b, uint32_t n)
         sendto(ev_p[i].udp, (char*)b, (int)n, 0, (struct sockaddr*)&ev_cl_game, sizeof ev_cl_game);
 }
 
+typedef struct
+{
+    uint8_t kind, seq;
+    uint16_t room;
+    uint32_t key;
+    float x, h[3];
+    int16_t q[3][4], d[2][3];
+} EvPs;
+
+#define PS_Q 256
+static EvPs ps_out[8];
+static volatile LONG ps_oh, ps_ot;
+
+static struct
+{
+    EvPs p;
+    LARGE_INTEGER t;
+} ps_in[PS_Q];
+
+static volatile LONG ps_ih, ps_it, ps_cin, ps_cout;
+
+static uint32_t ps_key(const char* s)
+{
+    uint32_t h = 2166136261u;
+    for (; *s; s++)
+        h = (h ^ (uint8_t)*s) * 16777619u;
+    return h;
+}
+
+static void ps_run(void)
+{
+    for (int k = 0; ps_ot < ps_oh && k < 8; k++)
+    {
+        EvPs e = ps_out[ps_ot & 7];
+        InterlockedIncrement(&ps_ot);
+        for (int i = 0; i < EV_PEERS; i++)
+            if (ev_p[i].used && ev_p[i].live && (ev_p[i].role == 2 || ev_p[i].auth))
+            {
+                ev_send(i, 2, &e, (int)sizeof e);
+                InterlockedIncrement(&ps_cout);
+            }
+    }
+}
+
+static void ps_take(int from, const uint8_t* b)
+{
+    EvPs e;
+    memcpy(&e, b, sizeof e);
+    if (!(e.x >= 1 && e.x < 1.0625f))
+        return;
+    for (int i = 0; i < 3; i++)
+        if (!(fabsf(e.h[i]) < 2000000.f))
+            return;
+    if (ev_p[from].role == 1)
+    {
+        if (!ev_p[from].auth)
+            return;
+        for (int i = 0; i < EV_PEERS; i++)
+            if (i != from && ev_p[i].used && ev_p[i].live && ev_p[i].role == 1 && ev_p[i].auth)
+                ev_send(i, 2, &e, (int)sizeof e);
+    }
+    LONG h = ps_ih;
+    if (h - ps_it >= PS_Q)
+        return;
+    ps_in[h & (PS_Q - 1)].p = e;
+    QueryPerformanceCounter(&ps_in[h & (PS_Q - 1)].t);
+    InterlockedIncrement(&ps_ih);
+    InterlockedIncrement(&ps_cin);
+}
+
 static void ev_receive(void)
 {
     static uint8_t b[EOS_P2P_MAX_PACKET_SIZE + 32];
@@ -1204,6 +1274,12 @@ static void ev_receive(void)
         {
             if (ev_p[i].role == 2 || ev_p[i].auth)
                 tk_got(i, b, n);
+            continue;
+        }
+        if (ch == 2 && n == sizeof(EvPs) && b[0] == 10)
+        {
+            if (ev_p[i].role == 2 || ev_p[i].auth)
+                ps_take(i, b);
             continue;
         }
         if (ch == 2 && n > 1 && b[0] == 9 && (n - 1) % sizeof(EvVit) == 0)
@@ -1597,6 +1673,7 @@ static DWORD WINAPI ev_thread(void* u)
         ev_find_step();
         ev_count_step();
         vo_step(now);
+        ps_run();
         ev_receive();
         ev_alive(now);
         ev_vit_send(now);

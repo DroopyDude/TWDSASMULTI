@@ -64,6 +64,31 @@ static uint8_t* gu_pawn(void)
     return p && obj_alive(p) ? p : NULL;
 }
 
+static uint8_t* gu_hmd(void)
+{
+    static uint8_t* h;
+    if (h && obj_alive(h))
+        return h;
+    uint8_t* pc = gu_pc();
+    uint8_t* cam = pc ? de_member(pc, "PlayerCameraManager") : NULL;
+    if (!cam)
+        return NULL;
+    uint8_t** chunks = *(uint8_t***)(g_base + 0x69D5090);
+    int n = *(int32_t*)(g_base + 0x69D50A4);
+    h = NULL;
+    for (int i = cx_at(CX("TWDHMDCameraActor", 1), 0); chunks && i < n; i = cx_at(CX("TWDHMDCameraActor", 1), i + 1))
+    {
+        uint8_t* k = chunks[i >> 16];
+        uint8_t* o = k ? *(uint8_t**)(k + (size_t)(i & 0xFFFF) * 0x18) : NULL;
+        if (o && obj_live(o) && cb_is(o, "TWDHMDCameraActor") && de_member(o, "Owner") == cam)
+        {
+            h = o;
+            break;
+        }
+    }
+    return h;
+}
+
 static uint8_t* gu_keep(const char* path, uint8_t** slot)
 {
     static int tries;

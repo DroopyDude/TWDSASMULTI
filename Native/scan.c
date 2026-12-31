@@ -56,6 +56,70 @@ static int sk_kind(uint8_t* o)
     return !strcmp(cb_name(*(uint8_t**)(o + 0x10), a), "SkeletalMeshComponent") ? SK_SEC + 1 : 0;
 }
 
+static uint32_t gw_now[CX_KINDS], gw_was[CX_KINDS], gw_base[CX_KINDS];
+static int gw_gen;
+static uint8_t* gw_w;
+static DWORD gw_t;
+static int gw_set;
+
+static void gw_round(void)
+{
+    uint8_t* me = gu_pawn();
+    uint8_t* w = me ? actor_world(me) : NULL;
+    DWORD now = GetTickCount();
+    memcpy(gw_was, gw_now, sizeof gw_was);
+    memset(gw_now, 0, sizeof gw_now);
+    if (!w)
+        return;
+    if (w != gw_w || gw_gen != cx_gen)
+    {
+        gw_w = w;
+        gw_gen = cx_gen;
+        gw_t = now;
+        gw_set = 0;
+        return;
+    }
+    if (!gw_set && now - gw_t > 45000)
+    {
+        gw_set = 1;
+        memcpy(gw_base, gw_was, sizeof gw_base);
+    }
+}
+
+static void gw_text(char* out, size_t cap)
+{
+    out[0] = 0;
+    if (!gw_set || gw_gen != cx_gen)
+        return;
+    int top[4], n = 0;
+    for (int i = 1; i < cx_n && i < CX_KINDS; i++)
+    {
+        int d = (int)gw_was[i] - (int)gw_base[i];
+        if (d < 40)
+            continue;
+        int j = n < 4 ? n++ : 3;
+        if (j == 3 && n == 4 && d <= (int)gw_was[top[3]] - (int)gw_base[top[3]] && top[3] != 0)
+            continue;
+        while (j > 0 && d > (int)gw_was[top[j - 1]] - (int)gw_base[top[j - 1]])
+        {
+            top[j] = top[j - 1];
+            j--;
+        }
+        top[j] = i;
+    }
+    size_t k = 0;
+    char a[80];
+    for (int i = 0; i < n; i++)
+    {
+        uint8_t* c = cx_cls[top[i]];
+        if (!c || !obj_live(c) || *(uint64_t*)(c + 0x18) != cx_nm[top[i]])
+            continue;
+        k += (size_t)snprintf(out + k, cap - k, "%s%d more %s", k ? ", " : "", (int)gw_was[top[i]] - (int)gw_base[top[i]], cb_name(c, a));
+        if (k + 100 > cap)
+            break;
+    }
+}
+
 static void sk_tick(void)
 {
     static uint8_t kv[CX_KINDS];
@@ -106,9 +170,10 @@ static void sk_tick(void)
             continue;
         int id = i < CX_SLOTS && cx_id[i] && cx_cls[cx_id[i]] == cc && cx_nm[cx_id[i]] == *(uint64_t*)(cc + 0x18) ? cx_id[i] : cx_kind(cc);
         if (i < CX_SLOTS)
-            cx_id[i] = (uint16_t)id;
+            cx_set(i, id);
         if (*(int32_t*)(it + 8) & (3 << 28))
             continue;
+        gw_now[id]++;
         if (nr_w)
             nr_see(o, id);
         int k;
@@ -154,6 +219,7 @@ static void sk_tick(void)
         memset(wn, 0, sizeof wn);
         g_sk_round++;
         nr_begin();
+        gw_round();
     }
 }
 
@@ -194,6 +260,7 @@ static void sk_speed(void)
     }
 }
 
+static int npm_shown(uint8_t* o);
 static int g_far = 1;
 
 static void sk_relevant(void)
@@ -264,6 +331,11 @@ static void sk_icons(void)
         uint8_t* o = g_sk[SK_ICON][i];
         if (!obj_alive(o) || strcmp(cb_name(o, a), "ThreatMeterIconComponent") || wa_bit(o, "bHiddenInGame"))
             continue;
+        {
+            uint8_t* ow = *(uint8_t**)(o + 0x20);
+            if (npm_shown(ow))
+                continue;
+        }
         uint8_t p[16] = {0};
         p[0] = 1;
         de_call(o, "SetHiddenInGame", p);

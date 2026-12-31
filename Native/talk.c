@@ -44,6 +44,8 @@ static void tk_got(int peer, const uint8_t* b, uint32_t n)
     LONG h = tk_ih;
     if (!n || n > 1100 || b[n - 1] || h - tk_it >= TK_Q)
         return;
+    if (h - tk_it >= TK_Q / 2 && n > 4 && b[0] == 'V' && b[1] == '|' && b[3] == '|' && (b[2] == 'n' || b[2] == 'K' || b[2] == 'e'))
+        return;
     memcpy(tk_in[h & (TK_Q - 1)].s, b, n);
     tk_in[h & (TK_Q - 1)].peer = peer;
     InterlockedIncrement(&tk_ih);

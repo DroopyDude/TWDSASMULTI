@@ -77,6 +77,7 @@ static int my_slot(uint8_t* m, char* out, int cap, char* slot)
         return 0;
     _Alignas(8) uint8_t z[0x20] = {0};
     memcpy(z + 0x18, t, 8);
+    cb_name(z, slot);
     return my_path(q, out, cap);
 }
 
@@ -314,9 +315,30 @@ static void my_hear(char** f, int n)
         cb_name(m, a);
 }
 
+static int ps_live(uint8_t* o, int own);
+static void mt_tick(DWORD now);
+
+static void my_trust(void)
+{
+    static int done;
+    static float was;
+    if (done || !g_hosting || g_solo)
+        return;
+    uint8_t* o = de_object("Default__GameNetworkManager");
+    int a = o ? cb_prop(o, "MAXPOSITIONERRORSQUARED") : 0, b = o ? ob_byte(o, "ClientAuthorativePosition") : -1;
+    if (!a || b < 0)
+        return;
+    done = 1;
+    was = *(float*)(o + a);
+    int on = ob_bool(o, b);
+    *(float*)(o + a) = 900.f;
+    o[b >> 8] |= (uint8_t)(b & 255);
+}
+
 static void my_rate(void)
 {
-    static int f, m;
+    static int f, m, how;
+    int line = 1;
     static uint8_t* mine;
     static DWORD t;
     if (!cb_names || g_solo || !(g_hosting || g_client))
@@ -335,12 +357,14 @@ static void my_rate(void)
         uint8_t* o = g_sk[SK_SYNC][i];
         if (!obj_alive(o) || actor_world(o) != w)
             continue;
-        if (o != mine && de_member(o, "Owner") == pc)
+        int own = de_member(o, "Owner") == pc, st = ps_live(o, own);
+        if (own && (o != mine || st != how))
         {
             uint8_t q[16] = {0};
-            *(float*)q = .009f;
+            *(float*)q = st ? .026f : .009f;
             de_call(o, "SetActorTickInterval", q);
             mine = o;
+            how = st;
         }
         if (!g_hosting)
             continue;
@@ -349,27 +373,82 @@ static void my_rate(void)
             f = cb_prop(o, "NetUpdateFrequency");
             m = cb_prop(o, "MinNetUpdateFrequency");
         }
-        if (f && m && (*(float*)(o + f) != 120 || *(float*)(o + m) != 120))
-            *(float*)(o + f) = *(float*)(o + m) = 120;
+        float hz = st ? 14.f : 120.f;
+        if (f && m && (*(float*)(o + f) != hz || *(float*)(o + m) != hz))
+            *(float*)(o + f) = *(float*)(o + m) = hz;
+        line &= st;
+        if (st)
+            continue;
         uint8_t q[16] = {0};
         de_call(o, "ForceNetUpdate", q);
     }
     if (!g_hosting)
         return;
+    if (slow)
+    {
+        my_trust();
+        mt_tick(now);
+    }
     uint8_t* l[8];
     int n = cb_players(me, l);
     for (int i = 0; i < n; i++)
     {
         if (slow && f && m)
         {
-            if (*(float*)(l[i] + f) < 100)
-                *(float*)(l[i] + f) = 100;
-            if (*(float*)(l[i] + m) < 100)
-                *(float*)(l[i] + m) = 100;
+            float hz = line ? 45.f : 100.f;
+            *(float*)(l[i] + f) = hz;
+            *(float*)(l[i] + m) = hz;
         }
+        if (line)
+            continue;
         uint8_t q[16] = {0};
         de_call(l[i], "ForceNetUpdate", q);
     }
+}
+
+static void (*o_Put)(void*, float, float, float*, float*, void*, uint64_t, uint8_t);
+static int mt_n, mt_all;
+static float mt_far;
+
+static void h_Put(void* c, float ts, float dt, float* ac, float* at, void* base, uint64_t bone, uint8_t mode)
+{
+    uint8_t* u = *(uint8_t**)((uint8_t*)c + 0xB8);
+    float a[3] = {0}, d = 0;
+    if (u)
+        memcpy(a, u + 0x1E0, 12);
+    int plain = !base;
+    if (plain)
+        d = hn_gap(a, at);
+    o_Put(c, ts, dt, ac, at, base, bone, mode);
+    uint8_t* q = *(uint8_t**)((uint8_t*)c + 0x4E8);
+    mt_all++;
+    if (q && !q[0x58] && *(float*)(q + 0x18) == ts)
+    {
+        mt_n++;
+        if (plain && d < 1e6f && d > mt_far)
+            mt_far = d;
+    }
+}
+
+static void mt_hook(void)
+{
+    static const uint8_t p[22] = {0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x48, 0x20, 0x55, 0x57, 0x41, 0x57,
+                                  0x48, 0x8D, 0x68, 0xC1, 0x48, 0x81, 0xEC, 0xB0, 0x00, 0x00, 0x00};
+    hook_fn("PlaceOfOthers", 0x3E469C0, p, 22, (void*)h_Put, (void**)&o_Put);
+}
+
+static void mt_tick(DWORD now)
+{
+    static DWORD t;
+    static int said;
+    if (now - t < 60000)
+        return;
+    t = now;
+    if (mt_n && said++ < 40)
+        plog("Other players were put back in their place %d times out of %d in the last minute, the furthest was %.0f cm.", mt_n, mt_all,
+             mt_far);
+    mt_n = mt_all = 0;
+    mt_far = 0;
 }
 
 static int my_gh = 1;

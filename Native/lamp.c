@@ -216,6 +216,86 @@ static void lu_hear(char** f)
     lu_m = m;
 }
 
+#define LU_P "/Game/Interactables/Props/Flashlight/"
+
+static void lu_num(uint8_t* c, const char* fn, const char* arg, float v)
+{
+    uint8_t* f = c && obj_alive(c) ? de_method(c, fn) : NULL;
+    if (!f)
+        return;
+    uint8_t p[64] = {0};
+    *(float*)(p + ob_at(f, arg)) = v;
+    o_PE(c, f, p);
+}
+
+static int lu_new(uint8_t* h)
+{
+    static uint8_t *mesh, *mat, *an;
+    static int tries;
+    static DWORD lt;
+    DWORD now = GetTickCount();
+    uint8_t* m = de_member(h, "FlashlightMesh");
+    if (!m || !obj_alive(m))
+        return 0;
+    if (!mesh || !obj_alive(mesh) || !mat || !obj_alive(mat) || !an || !obj_alive(an))
+    {
+        if (tries > 20 || now - lt < 2000)
+            return 0;
+        tries++;
+        lt = now;
+        mesh = de_load_asset(LU_P "SKM_FlashLight_UV.SKM_FlashLight_UV");
+        mat = de_load_asset(LU_P "MI_FlashLight_UV_Dynamic.MI_FlashLight_UV_Dynamic");
+        an = de_load(LU_P "ABP_FlashLight_UV.ABP_FlashLight_UV_C");
+        if (!mesh || !mat || !an)
+        {
+            return 0;
+        }
+    }
+    int o = cb_prop(h, "ImprovedIntensityMult"), dm = cb_prop(h, "FlashlightDynaMat");
+    if (!o || !dm)
+        return 0;
+    uint8_t* sm = de_method(m, "SetSkeletalMesh");
+    uint8_t* cm = de_method(m, "CreateDynamicMaterialInstance");
+    uint8_t* sa = de_method(m, "SetAnimClass");
+    if (!sm || !cm || !sa)
+        return 0;
+    uint8_t p[128] = {0};
+    *(uint8_t**)(p + ob_at(sm, "NewMesh")) = mesh;
+    o_PE(m, sm, p);
+    memset(p, 0, 128);
+    *(uint8_t**)(p + ob_at(cm, "SourceMaterial")) = mat;
+    o_PE(m, cm, p);
+    uint8_t* d = *(uint8_t**)(p + ob_at(cm, "ReturnValue"));
+    if (d && obj_alive(d))
+    {
+        *(uint8_t**)(h + dm) = d;
+        uint8_t q[32] = {0};
+        *(int32_t*)q = 1;
+        *(uint8_t**)(q + 8) = d;
+        de_call(m, "SetMaterial", q);
+        if (wa_bit(h, "BP_bIsGrabbed") != 1)
+        {
+            uint8_t* sv = de_method(d, "SetScalarParameterValue");
+            if (sv)
+            {
+                uint8_t z[64] = {0};
+                uint64_t nm = gu_name("Opacity");
+                memcpy(z + ob_at(sv, "ParameterName"), &nm, 8);
+                *(float*)(z + ob_at(sv, "Value")) = .4f;
+                o_PE(d, sv, z);
+            }
+        }
+    }
+    memset(p, 0, 128);
+    *(uint8_t**)p = an;
+    o_PE(m, sa, p);
+    lu_num(de_member(h, "PrimaryOnFunctionality"), "SetPlayRate", "NewRate", .37f);
+    lu_num(de_member(h, "SpotLight"), "SetOuterConeAngle", "NewOuterConeAngle", 40);
+    *(float*)(h + o) = 2;
+    lm_flag(h, "bUVUnlocked", 1);
+    return 1;
+}
+
 static void lu_tick(uint8_t* me)
 {
     static DWORD t, full;
@@ -233,6 +313,14 @@ static void lu_tick(uint8_t* me)
     if (!o || uv < 0)
         return;
     float m = *(float*)(h + o);
+    static int said;
+    for (int i = 0; i < g_skn[SK_LIGHT]; i++)
+    {
+        uint8_t* x = g_sk[SK_LIGHT][i];
+        if (x == h || !obj_alive(x) || actor_world(x) != actor_world(me) || (g_client && !lu_uv) || wa_bit(x, "bUVUnlocked") != 0)
+            continue;
+        int r = lu_new(x);
+    }
     if (g_hosting)
     {
         if (m == sm && uv == su && now - full < 15000)
@@ -245,20 +333,14 @@ static void lu_tick(uint8_t* me)
         tk_post(s);
         return;
     }
-    if (!g_client || lu_m < 1)
+    if (!g_client)
         return;
-    int ch = 0;
+    if (uv != 1)
+    {
+        int r = lu_new(h);
+    }
     if (lu_m > m + .01f)
-    {
         *(float*)(h + o) = lu_m;
-        ch = 1;
-    }
-    if (lu_uv && uv != 1)
-    {
-        lm_flag(h, "bUVUnlocked", 1);
-        ch = 1;
-    }
-    static int said;
 }
 
 static void lm_tick(void)

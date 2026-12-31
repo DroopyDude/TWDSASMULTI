@@ -194,6 +194,8 @@ static void gt_open(int i, const char* why)
 {
     if (gt_st[i] == 2)
         return;
+    if (g_client && !gt[i].kind && (!gt_o[i] || !obj_alive(gt_o[i])) && !(gt_o[i] = gt_find(i)))
+        return;
     gt_st[i] = 2;
     uint8_t* o = gt_o[i];
     if (o && obj_alive(o))

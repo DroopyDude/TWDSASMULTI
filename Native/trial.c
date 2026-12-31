@@ -861,8 +861,41 @@ static void tm_trace(uint8_t* f, uint8_t* parms)
         memcpy(parms + dc, &p, 8);
 }
 
+static uint8_t* tm_rb;
+
+static void tm_bells(void)
+{
+    static uint8_t* w;
+    static int was;
+    uint8_t* gm = tr_gm();
+    uint8_t* gs = de_alive_of("BP_VR3BaseGameState_C");
+    if (!gm || !gs || !obj_alive(gs))
+        return;
+    tm_rb = de_method(gs, "MulticastExecuteRingBellsDelegate");
+    int ka = cb_prop(gm, "Wave Active");
+    if (!ka)
+        return;
+    int on = gm[ka] != 0;
+    if (w != tr_world)
+    {
+        w = tr_world;
+        was = on;
+        return;
+    }
+    if (on && !was)
+    {
+        uint8_t z[16] = {0};
+        de_call(gs, "MulticastExecuteRingBellsDelegate", z);
+    }
+    was = on;
+}
+
 static int tm_pe(uint8_t* o, uint8_t* f, uint8_t* parms)
 {
+    if (tm_rb && f == tm_rb && !g_client)
+    {
+        return 1;
+    }
     static uint8_t *fd, *ff, *cl;
     char n[80];
     uint8_t* c = *(uint8_t**)(o + 0x10);
@@ -1162,6 +1195,48 @@ static void tv_tick(DWORD now)
     }
 }
 
+static int tm_paid(const char* who)
+{
+    static struct
+    {
+        char who[40];
+        uint8_t *pawn, *w;
+        uint64_t id;
+        int asked;
+    } s[8];
+
+    uint8_t* l[8];
+    uint8_t* p = NULL;
+    int k = gu_pawn() ? cb_players(gu_pawn(), l) : 0, e = -1;
+    char o[40];
+    for (int i = 0; i < k; i++)
+        if (l[i] && de_pawn_name(l[i], o) && !strcmp(o, who))
+            p = l[i];
+    for (int i = 0; i < 8 && e < 0; i++)
+        if (!strcmp(s[i].who, who))
+            e = i;
+    for (int i = 0; i < 8 && e < 0; i++)
+        if (!s[i].who[0] || s[i].w != tr_world)
+            e = i;
+    if (e < 0)
+        return 2;
+    if (s[e].w != tr_world || strcmp(s[e].who, who))
+    {
+        memset(&s[e], 0, sizeof s[e]);
+        snprintf(s[e].who, 40, "%s", who);
+    }
+    s[e].w = tr_world;
+    if (!p)
+        return ++s[e].asked < 5 ? 2 : 0;
+    s[e].asked = 0;
+    uint64_t id = *(uint64_t*)(p + 0x18);
+    if (s[e].pawn == p && s[e].id == id)
+        return 1;
+    s[e].pawn = p;
+    s[e].id = id;
+    return 0;
+}
+
 static void tm_hear(char** f, int n)
 {
     char k = f[2][0];
@@ -1179,6 +1254,9 @@ static void tm_hear(char** f, int n)
     }
     if (k == 'r' && g_hosting && n >= 4)
     {
+        int had = tm_paid(f[3]);
+        if (had == 2)
+            return;
         int c = 0;
         for (int i = 0; i < tm.whon; i++)
             if (!strcmp(tm.who[i], f[3]))
@@ -1194,6 +1272,8 @@ static void tm_hear(char** f, int n)
         char m[120];
         snprintf(m, 120, "V|T|s|%s|%d", f[3], d);
         tk_post(m);
+        if (had)
+            return;
         TvBag* b = tv_bag(f[3], 1);
         DWORD nw = GetTickCount();
         if (b && b->on)
@@ -1255,7 +1335,13 @@ static void tm_hear(char** f, int n)
             snprintf(s, 80, "FINAL WAVE BEGIN");
         else
             snprintf(s, 80, "WAVE %d BEGIN", w);
-        tg_say(s);
+        {
+            uint8_t* c = tm_cam();
+            uint8_t q[32] = {0};
+            *(int32_t*)q = w;
+            if (!c || !de_call(c, "Add New Wave Notofication", q))
+                tg_say(s);
+        }
         tm_watch((float)atof(f[4]));
         return;
     }
@@ -1273,7 +1359,8 @@ static void tm_hear(char** f, int n)
         int w = atoi(f[3]);
         tm.on = 0;
         snprintf(s, 80, "WAVE %d END", w);
-        tg_say(s);
+        if (!tm_cam())
+            tg_say(s);
         tm_watch((float)atof(f[4]));
         return;
     }
@@ -2409,6 +2496,14 @@ static void trial_tick(void)
     tr_endtick(now);
     if (g_client)
         return;
+    {
+        static DWORD bt;
+        if (tr_step == 3 && now - bt > 100)
+        {
+            bt = now;
+            tm_bells();
+        }
+    }
     tv_tick(now);
     if (tr_step == 2)
     {

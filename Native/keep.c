@@ -84,6 +84,32 @@ static uint8_t* kp_merge(const uint8_t* w, size_t wn, const uint8_t* o, size_t o
     return r;
 }
 
+static uint8_t* kp_mem;
+static size_t kp_memn;
+static int kp_mems;
+
+static void kp_drop(void)
+{
+    free(kp_mem);
+    kp_mem = NULL;
+    kp_memn = 0;
+}
+
+static void kp_again(int slot)
+{
+    if (!kp_mem || kp_mems != slot)
+        return;
+    wchar_t s[MAX_PATH];
+    kp_path(slot, L"sav", s);
+    size_t wn = 0, n = 0;
+    uint8_t* w = read_all(s, &wn);
+    uint8_t* r = w ? kp_merge(w, wn, kp_mem, kp_memn, &n) : NULL;
+    int ok = r && write_all(s, r, n);
+    plog(ok ? "The kept items were put into the new save again" : "The kept items could not be put into the new save");
+    free(w);
+    free(r);
+}
+
 static void kp_apply(int slot)
 {
     wchar_t s[MAX_PATH], k[MAX_PATH], m[MAX_PATH], pl[MAX_PATH], kd[MAX_PATH];
@@ -107,6 +133,11 @@ static void kp_apply(int slot)
         write_all(m, (const uint8_t*)"1", 1);
         DeleteFileW(k);
         clear_bins(kd);
+        kp_drop();
+        kp_mem = o;
+        kp_memn = on;
+        kp_mems = slot;
+        o = NULL;
     }
     free(w);
     free(o);

@@ -18,6 +18,34 @@ static void null_guard(const char* name, uint32_t rva, const uint8_t* orig, size
     write_code(g_base + rva, j, n);
 }
 
+typedef void (*fnSrcGone)(uint8_t*, void*, void*);
+static fnSrcGone o_SrcGone;
+
+static void h_SrcGone(uint8_t* p, void* who, void* sense)
+{
+    CRITICAL_SECTION* c = (CRITICAL_SECTION*)(p + 0x128);
+    if (TryEnterCriticalSection(c))
+    {
+        o_SrcGone(p, who, sense);
+        LeaveCriticalSection(c);
+        return;
+    }
+    DWORD t = GetTickCount();
+    while (GetTickCount() - t < 500)
+    {
+        if (TryEnterCriticalSection(c))
+        {
+            o_SrcGone(p, who, sense);
+            LeaveCriticalSection(c);
+            return;
+        }
+        Sleep(1);
+    }
+    static int n;
+    if (n++ < 10)
+        plog("The game was about to freeze, it goes on now");
+}
+
 static fnExec o_RegMenace, o_ResetHunt;
 static void (*o_UnregHunt)(void*, void*, void*, void*);
 
@@ -180,6 +208,29 @@ static void ng_flush_patch(void)
     write_code(g_base + rva, j, 5);
 }
 
+static void ng_grab_patch(void)
+{
+    static const uint8_t o[12] = {0x49, 0x8B, 0x01, 0x49, 0x8B, 0xC9, 0xFF, 0x90, 0x50, 0x07, 0x00, 0x00},
+                         q[7] = {0x80, 0xBF, 0xF8, 0x00, 0x00, 0x00, 0x03};
+    uint32_t rva = 0x1F7CA76;
+    if (!verify("GrabbedByNobody", rva, o, 12) || !verify("GrabLetsGo", 0x1F7C89C, q, 7))
+        return;
+    static const uint8_t h[11] = {0x4D, 0x85, 0xC9, 0x74, 0x14, 0x49, 0x8B, 0x01, 0x49, 0x8B, 0xC9};
+    uint8_t* c = cave(48);
+    memcpy(c, h, 11);
+    emit_absjmp(c + 11, (uint64_t)(uintptr_t)(g_base + rva + 6));
+    c[25] = 0x31;
+    c[26] = 0xDB;
+    emit_absjmp(c + 27, (uint64_t)(uintptr_t)(g_base + 0x1F7C89C));
+    int64_t d = c - (g_base + rva + 5);
+    if (d > 0x7FFFFFFF || d < -0x7FFFFFFFLL)
+        return;
+    uint8_t j[6] = {0xE9, 0, 0, 0, 0, 0x90};
+    int32_t r = (int32_t)d;
+    memcpy(j + 1, &r, 4);
+    write_code(g_base + rva, j, 6);
+}
+
 static uint32_t* sg_n;
 
 static void stab_guard(const char* name, uint32_t rva, const uint8_t* orig, size_t n)
@@ -215,8 +266,11 @@ static void ng_hooks(void)
     stab_guard("EndStabWithoutBlade", 0x2128970, s2, 16);
     stab_guard("StabCurveWithoutBlade", 0x2123700, s3, 18);
     ng_flush_patch();
+    ng_grab_patch();
     static const uint8_t rl[15] = {0x40, 0x55, 0x57, 0x48, 0x8D, 0x6C, 0x24, 0x88, 0x48, 0x81, 0xEC, 0x78, 0x01, 0x00, 0x00};
     hook_fn("ItemWithoutRoot", 0x142A740, rl, 15, (void*)h_Rootless, (void**)&o_Rootless);
+    static const uint8_t sg[16] = {0x48, 0x8B, 0xC4, 0x48, 0x89, 0x50, 0x10, 0x56, 0x48, 0x83, 0xEC, 0x70, 0x48, 0x89, 0x58, 0x18};
+    hook_fn("SeenThingGone", 0x48E9B90, sg, 16, (void*)h_SrcGone, (void**)&o_SrcGone);
     static const uint8_t hd[16] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x99, 0x50, 0x01, 0x00, 0x00, 0x48, 0x85, 0xDB};
     hook_fn("HeldByNobody", 0x1FDBCE0, hd, 16, (void*)h_Held, (void**)&o_Held);
     static const uint8_t w[20] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10,

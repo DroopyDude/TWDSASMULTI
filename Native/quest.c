@@ -67,6 +67,50 @@ static void qi_gone(uint8_t* o)
     de_call(o, "K2_DestroyActor", p);
 }
 
+static struct
+{
+    uint8_t* o;
+    DWORD t;
+} qi_f[16];
+
+static int qi_wait(uint8_t* o, DWORD now)
+{
+    for (int i = 0; i < 16; i++)
+        if (qi_f[i].o == o && now - qi_f[i].t < 30000)
+            return 1;
+    return 0;
+}
+
+static void qi_floor(uint8_t* o, uint8_t* me, DWORD now)
+{
+    static int at;
+    float* z = wa_loc(me);
+    if (!z)
+        return;
+    uint8_t p[256] = {0};
+    de_call(o, "DropFromInventory", p);
+    uint8_t* f = de_method(o, "TeleportHeldActor");
+    if (!f)
+        return;
+    memset(p, 0, 256);
+    float t[12] = {0, 0, 0, 1, z[0], z[1], z[2] - 30, 0, 1, 1, 1, 0};
+    memcpy(p + gu_at(f, "Transform"), t, 48);
+    p[gu_at(f, "bDropIfHeld")] = 1;
+    p[gu_at(f, "bStartPhysics")] = 1;
+    o_PE(o, f, p);
+    qi_f[at & 15].o = o;
+    qi_f[at++ & 15].t = now;
+    tg_say("A quest item is at your feet.");
+}
+
+static int qi_paper(uint8_t* o, uint8_t* who)
+{
+    if (!qi_patched || !cb_is(o, "BP_Mission1_Blueprints_C") || !rm_ishere(RM_CARTER))
+        return -1;
+    float* z = who && obj_alive(who) ? wa_loc(who) : NULL;
+    return z ? rm_in(RM_CARTER, z) : 0;
+}
+
 static void qi_tick(void)
 {
     static DWORD t;
@@ -150,9 +194,30 @@ static void qi_tick(void)
             }
             continue;
         }
-        if (cb_held_by(o))
+        uint8_t *hb = cb_held_by(o), *last = qi_obj(o, "GetLastHeldByPawn");
+        {
+            int pr = qi_paper(o, hb ? hb : ow && cb_is(ow, "Pawn") ? ow : last);
+            if (!pr)
+                continue;
+            if (pr > 0 && have && (hb ? hb != me : (ow || (last && last != me))))
+            {
+                char a[80];
+                cb_name(c, a);
+                plog("Everybody is at Father Carter, only the host's blueprints stay");
+                if (hb)
+                {
+                    uint8_t z[16] = {0};
+                    de_call(o, "K2_DestroyActor", z);
+                }
+                else
+                    qi_gone(o);
+                if (++cut > 80)
+                    break;
+                continue;
+            }
+        }
+        if (hb || qi_wait(o, now))
             continue;
-        uint8_t* last = qi_obj(o, "GetLastHeldByPawn");
         int o1 = ow && obj_alive(ow) && cb_is(ow, "Pawn") && *(uint8_t**)(ow + ps),
             o2 = !ow && last && last != me && cb_is(last, "Pawn") && *(uint8_t**)(last + ps) && !qi_yes(o, "IsInsideInventory", 0);
         if (!o1 && !o2 || qi_yes(o, "WasRecentlyDropped", 1))
@@ -174,7 +239,7 @@ static void qi_tick(void)
                 qi_p[s].t = now;
             }
             int young = s >= 0 && now - qi_p[s].t < 20000;
-            if (!last && (have || young))
+            if (!last && (have || (young && !cb_is(o, "BP_Mission1_Blueprints_C"))))
             {
                 char a[80];
                 static int said;
@@ -202,5 +267,7 @@ static void qi_tick(void)
         }
         char a[80];
         cb_name(c, a);
+        if (!ok)
+            qi_floor(o, me, now);
     }
 }

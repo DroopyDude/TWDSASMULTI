@@ -568,6 +568,148 @@ static struct
 } rv_q[4];
 
 static void rv_add(uint8_t* who, uint8_t* lvl, int back);
+static int dc_dark;
+static void dc_host(int on, int day, int nw);
+static void dc_tick(DWORD now);
+static void dc_move(const char* who, int k, int asleep);
+static void dc_left(DWORD now);
+static void tu_tick(DWORD now);
+static uint8_t* dl_mm(uint8_t** gpo);
+static int sl_day = -1, sl_new, sl_on;
+
+static struct
+{
+    char who[40];
+    DWORD t;
+    int on;
+} sh_z[8];
+
+static struct
+{
+    uint8_t* y;
+    DWORD t;
+} sh_g[8];
+
+static int sh_asleep(const char* who)
+{
+    for (int i = 0; i < 8; i++)
+        if (sh_z[i].on && !strcmp(sh_z[i].who, who))
+        {
+            if (GetTickCount() - sh_z[i].t < 9000)
+                return 1;
+            sh_z[i].on = 0;
+        }
+    return 0;
+}
+
+static void sh_put(uint8_t* y, uint8_t* pw, int hide)
+{
+    static int yh, cc;
+    if (!yh)
+    {
+        yh = ob_byte(y, "bHidden");
+        cc = cb_prop(y, "Clones");
+    }
+    uint8_t q[16] = {0};
+    if (ob_bool(y, yh) != hide)
+    {
+        q[0] = (uint8_t)hide;
+        de_call(y, "SetActorHiddenInGame", q);
+    }
+    if (ob_bool(pw, yh) != hide)
+    {
+        memset(q, 0, 16);
+        q[0] = (uint8_t)hide;
+        de_call(pw, "SetActorHiddenInGame", q);
+    }
+    uint8_t** c = cc ? *(uint8_t***)(y + cc) : NULL;
+    int n = cc ? *(int32_t*)(y + cc + 8) : 0;
+    for (int i = 0; c && i < n && i < 24; i++)
+        if (c[i] && obj_alive(c[i]) && ob_bool(c[i], yh) != hide)
+        {
+            memset(q, 0, 16);
+            q[0] = (uint8_t)hide;
+            de_call(c[i], "SetActorHiddenInGame", q);
+        }
+    for (int j = 0; j < 8; j++)
+        if (g_tag[j].sync == y)
+        {
+            if (hide)
+                nt_vis(&g_tag[j], 0);
+            g_tag[j].bad = hide;
+        }
+}
+
+static void sh_heard(const char* who, int on)
+{
+    int e = -1;
+    for (int i = 0; i < 8; i++)
+        if (!strcmp(sh_z[i].who, who))
+            e = i;
+    for (int i = 0; i < 8 && e < 0; i++)
+        if (!sh_z[i].on)
+            e = i;
+    if (e < 0)
+        e = 0;
+    snprintf(sh_z[e].who, 40, "%s", who);
+    sh_z[e].on = on;
+    sh_z[e].t = GetTickCount();
+}
+
+static void sz_tick(DWORD now)
+{
+    static DWORD t;
+    static int yh;
+    if (now - t < 250 || en_on)
+        return;
+    t = now;
+    uint8_t* me = gu_pawn();
+    if (!me)
+        return;
+    for (int i = 0; i < g_skn[SK_SYNC]; i++)
+    {
+        uint8_t* y = g_sk[SK_SYNC][i];
+        uint8_t* pw = obj_alive(y) && actor_world(y) == actor_world(me) ? de_member(y, "OwnerChar") : NULL;
+        char nm[40] = "";
+        if (!pw || pw == me || !obj_alive(pw) || !de_pawn_name(pw, nm))
+            continue;
+        if (!yh)
+            yh = ob_byte(y, "bHidden");
+        if (dc_dark || sh_asleep(nm))
+        {
+            sh_put(y, pw, 1);
+            continue;
+        }
+        int k = -1;
+        for (int j = 0; j < 8; j++)
+            if (sh_g[j].y == y)
+                k = j;
+        if (!ob_bool(y, yh))
+        {
+            if (k >= 0)
+                sh_g[k].y = NULL;
+            continue;
+        }
+        for (int j = 0; j < 8 && k < 0; j++)
+            if (!sh_g[j].y || !obj_alive(sh_g[j].y))
+            {
+                k = j;
+                sh_g[j].y = y;
+                sh_g[j].t = now;
+            }
+        if (k < 0 || now - sh_g[k].t < 700)
+            continue;
+        sh_g[k].y = NULL;
+        sh_put(y, pw, 0);
+        int slept = 0;
+        for (int j = 0; j < 8; j++)
+            if (!strcmp(sh_z[j].who, nm) && now - sh_z[j].t < 20000)
+                slept = 1;
+        if (!(slept))
+            plog("%s could not be seen, shown again", nm);
+    }
+}
+
 static void gr_do(char** f, int n);
 
 static int tj_do(char* s)
@@ -601,37 +743,13 @@ static int tj_do(char* s)
     }
     if (ch == 'Z')
     {
-        if (g_client && n >= 3)
+        if (g_client && n >= 3 && (f[2][0] == '0' || f[2][0] == '1'))
         {
-            int h = 0, on = f[2][0] == '1';
-            char nm[40];
-            for (int i = 0; i < g_skn[SK_SYNC]; i++)
-            {
-                uint8_t* y = g_sk[SK_SYNC][i];
-                uint8_t* pw = obj_alive(y) ? de_member(y, "OwnerChar") : NULL;
-                if (!pw || pw == gu_pawn() || !obj_alive(pw) || !de_pawn_name(pw, nm) || strcmp(nm, f[1]))
-                    continue;
-                uint8_t q[16] = {(uint8_t)on};
-                h += de_call(y, "SetActorHiddenInGame", q);
-                uint8_t* a = de_member(y, "Avatar");
-                if (a && obj_alive(a))
-                {
-                    uint8_t v[16] = {0};
-                    v[0] = !on;
-                    v[1] = 1;
-                    de_call(a, "SetVisibility", v);
-                }
-                memset(q, 0, 16);
-                q[0] = (uint8_t)on;
-                de_call(pw, "SetActorHiddenInGame", q);
-                for (int j = 0; j < 8; j++)
-                    if (g_tag[j].sync == y)
-                    {
-                        nt_vis(&g_tag[j], 0);
-                        g_tag[j].bad = on;
-                    }
-            };
+            sh_heard(f[1], f[2][0] == '1');
+            dc_host(f[2][0] == '1', n >= 5 ? atoi(f[3]) : -1, n >= 5 ? atoi(f[4]) : 0);
         }
+        else if (g_hosting && n >= 3)
+            dc_move(f[1], f[2][0] - '0', sl_on);
         return 1;
     }
     if (ch == 'T')
@@ -750,13 +868,85 @@ static void rv_tick(DWORD now)
 
 static uint8_t* sl_flask;
 
+static void sl_say(int on)
+{
+    char nm[40] = "", m[90];
+    if (!de_pawn_name(gu_pawn(), nm))
+        return;
+    if (on && sl_day >= 0)
+        snprintf(m, sizeof m, "Z|%s|1|%d|%d", nm, sl_day, sl_new);
+    else
+        snprintf(m, sizeof m, "Z|%s|%d", nm, on);
+    tk_post(m);
+}
+
+static int sl_clock(int* day)
+{
+    uint8_t* gp = NULL;
+    uint8_t* mm = dl_mm(&gp);
+    uint8_t r[16] = {0}, d[16] = {1};
+    if (!mm || !gp || !de_call(mm, "GetTimeOfDay", r) || !de_call(gp, "GetCurrentDay", d))
+        return -1;
+    *day = *(int32_t*)(d + 4);
+    return r[0];
+}
+
 static void sl_sleep(DWORD now)
 {
-    static DWORD t;
+    static DWORD t, st, rt;
     static uint8_t* sent;
+    static int awayz, o, held, late, was, tod;
+    static DWORD away;
+    if (g_hosting)
+        dc_left(now);
     if (!g_hosting || now - t < 200)
         return;
     t = now;
+    uint8_t* me = gu_pawn();
+    float* c = me ? wa_loc(me) : NULL;
+    if (!c)
+        return;
+    if (sent)
+    {
+        if (c[0] > 40000.f && !awayz)
+        {
+            awayz = 1;
+            away = now;
+        }
+        if (awayz && sl_day < 0)
+        {
+            int d = 0, q = sl_clock(&d);
+            if (q >= 0 && (d != was || q != tod || now - away > 3000))
+            {
+                sl_day = d;
+                sl_new = d != was;
+                rt = 0;
+            }
+        }
+        if (actor_world(me) != sent || (c[0] < 40000.f && ((awayz && now - st > 6000) || now - st > 25000)))
+        {
+            sent = NULL;
+            sl_on = 0;
+            sl_day = -1;
+            late = 4;
+            rt = 0;
+        }
+        else
+        {
+            if (now - rt > 2000)
+            {
+                rt = now;
+                sl_say(1);
+            }
+            return;
+        }
+    }
+    if (late && now - rt > 2000)
+    {
+        rt = now;
+        late--;
+        sl_say(0);
+    }
     if (!sl_flask || !obj_alive(sl_flask) || actor_world(sl_flask) != tj_world)
     {
         static DWORD ft;
@@ -770,27 +960,8 @@ static void sl_sleep(DWORD now)
             return;
         }
     }
-    static int o;
     if (!o)
         o = cb_prop(sl_flask, "bFinishedConsume");
-    static DWORD st;
-    static int awayz;
-    float* c = wa_loc(gu_pawn());
-    char nm[40] = "", m[60];
-    if (sent)
-    {
-        if (c && c[0] > 40000.f)
-            awayz = 1;
-        else if ((awayz && now - st > 6000) || now - st > 25000)
-        {
-            sent = NULL;
-            de_pawn_name(gu_pawn(), nm);
-            snprintf(m, sizeof m, "Z|%s|0", nm);
-            tk_post(m);
-        }
-        return;
-    }
-    static int held;
     if (!o || !sl_flask[o])
     {
         held = 0;
@@ -799,13 +970,16 @@ static void sl_sleep(DWORD now)
     if (held)
         return;
     held = 1;
-    sent = sl_flask;
-    st = now;
-    awayz = 0;
-    de_pawn_name(gu_pawn(), nm);
-    snprintf(m, sizeof m, "Z|%s|1", nm);
-    tk_post(m);
+    sent = actor_world(me);
+    st = rt = now;
+    awayz = late = 0;
+    sl_day = -1;
+    sl_on = 1;
+    tod = sl_clock(&was);
+    sl_say(1);
 }
+
+static void sv_tick(DWORD now);
 
 static void tj_tick(void)
 {
@@ -830,6 +1004,10 @@ static void tj_tick(void)
         return;
     rv_tick(now);
     sl_sleep(now);
+    sz_tick(now);
+    dc_tick(now);
+    tu_tick(now);
+    sv_tick(now);
     uint8_t* w = actor_world(me);
     if (w != tj_world)
     {

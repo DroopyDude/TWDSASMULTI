@@ -343,23 +343,124 @@ static void pl_tick(uint8_t* self)
     plog("Loaded %s", m);
 }
 
-static void pl_pace(double fps, double top)
+static double pl_net, pl_nett, pt_s[12];
+static LARGE_INTEGER pt_l;
+static int pt_n;
+static void gw_text(char* out, size_t cap);
+
+static void pl_at(int i)
+{
+    LARGE_INTEGER q;
+    QueryPerformanceCounter(&q);
+    if (i >= 0)
+        pt_s[i] += (double)(q.QuadPart - pt_l.QuadPart);
+    else
+        pt_n++;
+    pt_l = q;
+}
+
+static int cx_ln, cx_n;
+static uint8_t* gu_pawn(void);
+
+typedef struct
+{
+    DWORD cb, faults;
+    size_t peak, ws, a, b, c, d, commit, peak2;
+} PlMem;
+
+static int cd_read(void);
+static double cd_use, cd_max;
+
+static void mem_say(void)
+{
+    static BOOL(WINAPI * f)(HANDLE, PlMem*, DWORD);
+    static int tried;
+    if (!tried)
+    {
+        tried = 1;
+        f = (BOOL(WINAPI*)(HANDLE, PlMem*, DWORD))(void*)GetProcAddress(GetModuleHandleA("kernel32.dll"), "K32GetProcessMemoryInfo");
+    }
+    MEMORYSTATUSEX m;
+    m.dwLength = sizeof m;
+    if (!GlobalMemoryStatusEx(&m))
+        return;
+    PlMem p;
+    memset(&p, 0, sizeof p);
+    p.cb = sizeof p;
+    if (!f || !f(GetCurrentProcess(), &p, sizeof p))
+        return;
+    char g[90] = "";
+    if (cd_read())
+        snprintf(g, sizeof g, ". Graphics card: %.1f of %.1f GB used", cd_use, cd_max);
+    plog("Memory: the game uses %.1f GB, %.1f of %.1f GB are free on this PC%s", p.commit / 1073741824., m.ullAvailPhys / 1073741824.,
+         m.ullTotalPhys / 1073741824., g);
+}
+
+static void pl_pace(double fps, double top, double mod)
 {
     static DWORD t;
     static int said;
     DWORD n = GetTickCount();
+    double send = fps > 0 ? pl_net / (fps * 10) : 0;
+    pl_net = pl_nett = 0;
+    int pw = 0;
+    for (int i = 1; i < 12; i++)
+        if (pt_s[i] > pt_s[pw])
+            pw = i;
+    LARGE_INTEGER pf;
+    QueryPerformanceFrequency(&pf);
+    double pm = pt_n ? pt_s[pw] * 1000 / pf.QuadPart / pt_n : 0;
+    memset(pt_s, 0, sizeof pt_s);
+    pt_n = 0;
     if (!pl_ses || top > 1500)
         return;
+    {
+        uint8_t* sm = gu_pawn();
+        uint8_t* sl[8];
+        slw_look(fps, sm && cb_names ? cb_players(sm, sl) : 0);
+    }
     if (fps < 50)
     {
-        if (!said || n - t > 60000)
+        if (!said || n - t > 60000 || (fps < 20 && said < 2))
         {
             t = n;
-            said = 1;
-            plog("Low frame rate, %.0f fps", fps);
+            said = fps < 20 ? 2 : 1;
+            uint8_t* me = gu_pawn();
+            uint8_t* l[8];
+            int k = me && cb_names ? cb_players(me, l) : 0;
+            plog("Low frame rate, %.0f fps. The mod takes %.1f ms and sending to players %.1f ms of every frame, %d players, %d things "
+                 "loaded, %d kinds, %d searches",
+                 fps, mod, send, k, *(int32_t*)(g_base + 0x69D50A4), cx_n, cx_ln);
+            char gt[420];
+            gw_text(gt, sizeof gt);
+            plog("The busiest part of the mod is part %d, %.1f ms%s%s", pw + 1, pm, gt[0] ? ". Since the map loaded: " : "", gt);
+            mem_say();
         }
     }
-    else if (said && fps > 60)
+    {
+        static DWORD ct;
+        static int cs;
+        if (cs != pl_ses)
+        {
+            cs = pl_ses;
+            ct = n;
+        }
+        if (n - ct > 600000)
+        {
+            ct = n;
+            uint8_t* me = gu_pawn();
+            uint8_t* l[8];
+            int k = me && cb_names ? cb_players(me, l) : 0;
+            char gt[420];
+            gw_text(gt, sizeof gt);
+            if (k)
+                plog("%.0f fps with %d %s, the mod takes %.1f ms of every frame, %d things loaded%s%s", fps, k,
+                     k == 1 ? "player" : "players", mod, *(int32_t*)(g_base + 0x69D50A4), gt[0] ? ". Since the map loaded: " : "", gt);
+            if (k)
+                mem_say();
+        }
+    }
+    if (fps >= 50 && said && fps > 60)
     {
         said = 0;
         plog("Frame rate is back to %.0f fps", fps);

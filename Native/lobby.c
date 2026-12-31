@@ -43,7 +43,7 @@ static int g_lb_n;
 static char g_join_code[12];
 static volatile LONG g_join_state;
 static volatile LONG g_join_gen;
-#define TWDMP_VERSION "1.0.3"
+#define TWDMP_VERSION "1.0.4"
 #include "update.c"
 static const char* k_join_text[] = {"Idle", "Trying",  "Invalid", "Banned", "Joined",      "Live",        "NoHost",
                                     "Full", "Version", "Member",  "Story",  "Unreachable", "ServersFull", "Kicked"};
@@ -1007,11 +1007,11 @@ static void eos_status_text(wchar_t* out, size_t n)
     else
         wcscpy(b, L"Try Connect");
     if (wait && GetTickCount() - since < 30000)
-        _snwprintf(out, n, L";3;0;%ls;Connecting to the Servers...;1", b);
+        _snwprintf(out, n, L";3;0;%ls;Connecting to the Servers...;%ls;1", b, L" ");
     else if (ev_state == EV_ONLINE && ev_cnt > 0)
-        _snwprintf(out, n, L";0;0;%ls;You are connected to the Servers!;0", b);
+        _snwprintf(out, n, L";0;0;%ls;You are connected to the Servers!;%ls;0", b, L" ");
     else
-        _snwprintf(out, n, L";2;%d;%ls;Servers Unreachable. Check your connection.;0", left ? 2 : 1, b);
+        _snwprintf(out, n, L";2;%d;%ls;Servers Unreachable. Check your connection.;%ls;0", left ? 2 : 1, b, L" ");
     out[n - 1] = 0;
 }
 

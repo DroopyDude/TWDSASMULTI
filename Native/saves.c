@@ -319,9 +319,9 @@ static void hist_load(int slot, int i)
 static DWORD WINAPI hist_watch(void* u)
 {
     (void)u;
-    FILETIME done[4];
+    FILETIME done[8];
     memset(done, 0, sizeof done);
-    FILETIME seen[4];
+    FILETIME seen[8];
     memset(seen, 0, sizeof seen);
     for (;;)
     {

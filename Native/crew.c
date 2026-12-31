@@ -68,8 +68,12 @@ static int cr_from(uint8_t* o)
     return f && *(int32_t*)(o + f + 4) != 0;
 }
 
+static int ab_owns(uint8_t* o);
+
 static int cr_fits(uint8_t* o, int* placed)
 {
+    if (ab_owns(o))
+        return 0;
     char c[80], n[256];
     cb_name(*(uint8_t**)(o + 0x10), c);
     if (strncmp(c, "BP_TWD_Enemy", 12) || strstr(c, "Story") || strstr(c, "Beggar") || strstr(c, "Shakedown"))

@@ -710,7 +710,7 @@ static uint8_t* sc_mesh_of(uint8_t* own, const char* bone)
 {
     uint8_t** chunks = *(uint8_t***)(g_base + 0x69D5090);
     int n = *(int32_t*)(g_base + 0x69D50A4);
-    for (int i = 0; chunks && i < n; i++)
+    for (int i = cx_at(CX("SkeletalMeshComponent", 1), 0); i < n; i = cx_at(CX("SkeletalMeshComponent", 1), i + 1))
     {
         uint8_t* k = chunks[i >> 16];
         uint8_t* o = k ? *(uint8_t**)(k + (size_t)(i & 0xFFFF) * 0x18) : NULL;
@@ -934,7 +934,7 @@ static void st_spot(uint8_t* world, int low)
         wc = NULL;
         uint8_t** chunks = *(uint8_t***)(g_base + 0x69D5090);
         int n = *(int32_t*)(g_base + 0x69D50A4);
-        for (int i = 0; chunks && i < n && !wc; i++)
+        for (int i = cx_at(CX("WidgetComponent", 0), 0); i < n && !wc; i = cx_at(CX("WidgetComponent", 0), i + 1))
         {
             uint8_t* k = chunks[i >> 16];
             uint8_t* o = k ? *(uint8_t**)(k + (size_t)(i & 0xFFFF) * 0x18) : NULL;
@@ -1366,7 +1366,7 @@ static void sc_point(void)
             sc_hide(menu, 1);
         uint8_t** chunks = *(uint8_t***)(g_base + 0x69D5090);
         int n = *(int32_t*)(g_base + 0x69D50A4), done = 0;
-        for (int i = 0; chunks && i < n; i++)
+        for (int i = cx_at(CX("WidgetComponent", 1), 0); i < n; i = cx_at(CX("WidgetComponent", 1), i + 1))
         {
             uint8_t* k = chunks[i >> 16];
             uint8_t* o = k ? *(uint8_t**)(k + (size_t)(i & 0xFFFF) * 0x18) : NULL;
@@ -1621,6 +1621,7 @@ static struct
     uint8_t* at;
     int32_t tag;
     int base, wrote;
+    DWORD use;
 } sc_r[600];
 
 static int sc_rn;
@@ -1647,6 +1648,7 @@ static int sc_tagkind(uint8_t* sm, int32_t tag, char* first)
             int m = *(int32_t*)(r + (q ? 0x30 : 0x10));
             if (p && m > 0 && !IsBadReadPtr(p, 8) && p[0] && obj_alive(p[0]))
             {
+                cb_name(p[0], first);
                 return sc_kind(p[0]);
             }
         }
@@ -1698,9 +1700,15 @@ static void sc_rows(uint8_t* sm)
         int v = *(int32_t*)(r + 0x18);
         if (s < 0)
         {
-            if (sc_rn >= 600)
-                sc_rn = 0;
-            s = sc_rn++;
+            if (sc_rn < 600)
+                s = sc_rn++;
+            else
+            {
+                s = 0;
+                for (int j = 1; j < 600; j++)
+                    if (sc_r[j].use < sc_r[s].use)
+                        s = j;
+            }
             sc_r[s].at = r;
             sc_r[s].tag = tag;
             sc_r[s].base = v;
@@ -1708,6 +1716,7 @@ static void sc_rows(uint8_t* sm)
         }
         if (v != sc_r[s].wrote)
             sc_r[s].base = v;
+        sc_r[s].use = GetTickCount();
         int w = (sc_r[s].base * pct + 50) / 100;
         if (w != v)
         {

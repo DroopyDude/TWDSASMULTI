@@ -44,6 +44,11 @@ static int rm_in(int r, const float* z)
     return z && z[0] > b[0] && z[0] < b[1] && z[1] > b[2] && z[1] < b[3] && z[2] > b[4] && z[2] < b[5];
 }
 
+static int rm_carter(const float* z)
+{
+    return rm_ishere(RM_CARTER) && rm_in(RM_CARTER, z);
+}
+
 static int rm_of(const float* z)
 {
     for (int i = 0; i < RM_N; i++)
@@ -165,6 +170,10 @@ static struct
     int done;
 } mi[24];
 
+static int qi_paper(uint8_t* o, uint8_t* who);
+static int qi_wait(uint8_t* o, DWORD now);
+static void qi_floor(uint8_t* o, uint8_t* me, DWORD now);
+
 static void mi_tick(DWORD now)
 {
     static DWORD t, st;
@@ -216,9 +225,14 @@ static void mi_tick(DWORD now)
         uint8_t* o = mi[j].o;
         if (!o)
             continue;
-        if (!obj_alive(o))
+        if (!obj_alive(o) || !mi_is(o) || actor_world(o) != w)
         {
             mi[j].o = NULL;
+            continue;
+        }
+        if (qi_wait(o, now) || qi_paper(o, me) >= 0)
+        {
+            mi[j].by = NULL;
             continue;
         }
         uint8_t* h = cb_held_by(o);
@@ -250,6 +264,8 @@ static void mi_tick(DWORD now)
         int r = wk_put(o, me);
         mi[j].by = NULL;
         mi[j].free = 0;
+        if (!r)
+            qi_floor(o, me, now);
     }
 }
 
@@ -375,6 +391,15 @@ static struct
     int have, need;
 } rt;
 
+static DWORD rt_since;
+
+static int rt_far(uint8_t* p)
+{
+    float* z = wa_loc(p);
+    return z && rm_ishere(RM_CARTER) && rt_since && GetTickCount() - rt_since > 30000 &&
+           (z[0] + 4190.8f) * (z[0] + 4190.8f) + (z[1] + 669.9f) * (z[1] + 669.9f) < 400.f * 400.f;
+}
+
 static int rt_count(int* need)
 {
     uint8_t* me = gu_pawn();
@@ -388,6 +413,11 @@ static int rt_count(int* need)
     for (int i = 0; i < k; i++)
     {
         float* z = wa_loc(l[i]);
+        if (rr == RM_CARTER && rt_far(l[i]))
+        {
+            --*need;
+            continue;
+        }
         if (!z || tg_dead(l[i]))
             continue;
         if (rr == RM_PAWN || rr == RM_SABLE || rr == RM_CARTER)
@@ -431,11 +461,14 @@ static int rm_talk(uint8_t* npc, uint8_t* cls)
     rt.npc = npc;
     rt.r = rad;
     int need, n = rt_count(&need);
+    DWORD now = GetTickCount();
+    if (!rt_since || (rt.t && now - rt.t > 20000))
+        rt_since = now;
     if (need < 2)
         return 0;
-    DWORD now = GetTickCount();
     if (n >= need)
     {
+        rt_since = 0;
         float p[4] = {c[0], c[1], c[2], 0};
         uint8_t* me = gu_pawn();
         float* z = me ? wa_loc(me) : NULL;

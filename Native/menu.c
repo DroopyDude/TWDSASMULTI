@@ -1,5 +1,6 @@
 // TWDSASMULTI Source Code. If you wish to sample or use this code in general, you must abide by the GPL-3.0 License rules stated on the provided License.txt, which can be found on the TWDSASMULTI Github page.
 
+static void pl_at(int i);
 static void np_open(void);
 static void hn_tick(void);
 static void sk_icons(void);
@@ -198,6 +199,7 @@ static void vf_tick(void);
 static void wa_tick(void);
 static int md_cmd(const wchar_t* a);
 static void md_tick(void);
+static uint8_t* de_member(uint8_t* o, const char* n);
 static void vx_tick(void);
 static int kb_want(int mode);
 static void so_put(const wchar_t* shortc, const wchar_t* skin, int none, int first);
@@ -286,6 +288,8 @@ static void menu_tick(uint8_t* self)
            v[3] = {(b.QuadPart - a.QuadPart) * k, (pc_at[1].QuadPart - pc_at[0].QuadPart) * k, (pc_at[2].QuadPart - pc_at[1].QuadPart) * k},
            fr = last.QuadPart ? (a.QuadPart - last.QuadPart) * k : 0;
     last = a;
+    v[0] += g_mod_x * k;
+    g_mod_x = 0;
     for (int i = 0; i < 3; i++)
     {
         pc_sum[i] += v[i];
@@ -301,7 +305,7 @@ static void menu_tick(uint8_t* self)
         return;
     t = now;
     if (pc_n > 5)
-        pl_pace(1000 * pc_n / (fs > 0 ? fs : 1), ft);
+        pl_pace(1000 * pc_n / (fs > 0 ? fs : 1), ft, pc_sum[0] / pc_n);
     memset(pc_sum, 0, sizeof pc_sum);
     memset(pc_top, 0, sizeof pc_top);
     pc_n = 0;
@@ -310,7 +314,9 @@ static void menu_tick(uint8_t* self)
 
 static void menu_all(uint8_t* self)
 {
+    pl_at(-1);
     pl_tick(self);
+    cd_tick(actor_world(self));
     de_link(self);
     de_menu_open(self);
     de_ghost_hands();
@@ -319,7 +325,9 @@ static void menu_all(uint8_t* self)
     nz_tick();
     gu_beeps();
     wk_show();
+    pl_at(0);
     sc_tick();
+    cr_crowd();
     wk_let();
     if (g_solo)
         hm_opening(gu_pc());
@@ -333,11 +341,15 @@ static void menu_all(uint8_t* self)
     cf_tick();
     sh_mine();
     bc_tick();
+    pl_at(1);
 
     sk_tick();
+    pl_at(2);
     fo_tick();
     fo_rigs();
+    pl_at(3);
     ex_tick();
+    pl_at(4);
     rv_link();
     sk_speed();
     sk_relevant();
@@ -349,10 +361,13 @@ static void menu_all(uint8_t* self)
     qi_tick();
     lv_tick();
     pc_mark(0);
+    pl_at(5);
     ob_run();
     pc_mark(1);
+    pl_at(6);
     hn_tick();
     pc_mark(2);
+    pl_at(7);
     nt_tick();
     tg_tabs();
     sl_tick();
@@ -361,6 +376,7 @@ static void menu_all(uint8_t* self)
     bd_tick();
     fg_tick(actor_world(self));
     gr_tick();
+    pl_at(8);
     sh_tick();
     up_tick();
     xe_tick();
@@ -374,6 +390,7 @@ static void menu_all(uint8_t* self)
     vx_tick();
     vf_tick();
     wa_tick();
+    pl_at(9);
     if (g_gu_load && gu_pawn_ready())
         gu_load(0);
     sc_more();
@@ -382,7 +399,7 @@ static void menu_all(uint8_t* self)
         uint8_t* cw = actor_world(self);
         if (!g_pend_t)
             lw = cw;
-        else if (lw && cw != lw)
+        else if ((lw && cw != lw) || de_member(cw, "NetDriver"))
         {
             g_pend_t = 0;
             lw = cw;

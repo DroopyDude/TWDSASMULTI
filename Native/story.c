@@ -1,6 +1,7 @@
 // TWDSASMULTI Source Code. If you wish to sample or use this code in general, you must abide by the GPL-3.0 License rules stated on the provided License.txt, which can be found on the TWDSASMULTI Github page.
 
 static int run_cmd(uint8_t* world, const wchar_t* cmd);
+static volatile DWORD g_pend_t;
 static volatile LONG g_st_gone, g_st_thread, g_st_moved;
 static volatile int g_st_ready_me, g_host_next;
 static DWORD g_kafe_t, g_wait_t, g_go_t;
@@ -10,6 +11,7 @@ static wchar_t g_st_text[400];
 #define ST_Y (6491.82)
 #define ST_NOTE L"This is not a bug,\nyou will be united with your friends soon!"
 static int g_fall_alone;
+static int g_st_force;
 
 static int st_alone(void)
 {
@@ -236,7 +238,9 @@ static void st_begin(int host)
 {
     lb_init();
     me_load();
+    kp_drop();
     g_solo_host = host;
+    g_st_force = 0;
     g_st_ready_me = 0;
     g_kafe_t = g_wait_t = g_go_t = g_ckpt_t = 0;
     g_go_done = 0;
@@ -339,6 +343,7 @@ static int near2(double x, double y, double tx, double ty, double r)
 
 static uint8_t* g_af_w;
 static int g_af_st;
+static int ex_level(const char* n);
 
 static int st_hush(int kafe)
 {
@@ -361,9 +366,109 @@ static int st_closed(void)
 
 static void au_all(void);
 static void au_people(uint8_t* world, float far_from);
+static int cb_prop(uint8_t* o, const char* n);
+static uint8_t* de_alive_of(const char* cls);
+static int st_break;
+
+static void st_again(const char* n)
+{
+    uint8_t* o = de_alive_of("BP_MPStory_C");
+    int at = o ? cb_prop(o, n) : 0;
+    if (at)
+        *(int32_t*)(o + at + 8) = 0;
+}
+
+static int ex_level(const char* n);
+
+static int st_stuck(uint8_t* world, DWORD now)
+{
+    static DWORD t;
+    static int n;
+    if (!g_go_done)
+    {
+        t = now;
+        n = 0;
+        return 0;
+    }
+    DWORD el = now - t;
+    if (el < 25000)
+        return 0;
+    if (n == 0)
+    {
+        static DWORD s, ck;
+        if (el < 29000 || (g_ckpt_t == ck && el < 40000) || (g_ckpt_t != ck && now - g_ckpt_t < 2000))
+        {
+            if (now - s > 20000)
+            {
+                s = now;
+                ck = g_ckpt_t;
+                plog("Father Carter did not load, saving and trying again");
+                st_again("LastMesh");
+            }
+            st_put(world, L"Save", g_st_text);
+            return 1;
+        }
+        n = 1;
+        t = now;
+        kp_again(g_slot);
+        st_again("LastShot");
+        g_host_next = 1;
+        return 0;
+    }
+    if (n > 4)
+        return 0;
+    if (n == 4 || (kp_mem && n == 2))
+    {
+        n = 5;
+        plog("Father Carter could not be loaded, going back to the main menu. Continue this server to try again");
+        g_host_next = 0;
+        InterlockedExchange(&g_np_msg, 4);
+        run_cmd(world, L"disconnect");
+        return 1;
+    }
+    if (kp_mem)
+    {
+        n = 2;
+        t = now;
+        plog("Father Carter still did not load, trying once more");
+        kp_again(g_slot);
+        st_again("LastShot");
+        g_host_next = 1;
+        return 0;
+    }
+    if (n < 4)
+    {
+        n++;
+        t = now;
+        plog("Father Carter still did not load, opening the place without a save");
+        g_host_next = 1;
+        g_st_force = 1;
+        run_cmd(world, L"open /Game/DLC2/Maps/SP_FrenchQuarter/Map_Master_FQ_Hotel");
+        return 1;
+    }
+    return 0;
+}
 
 static void st_nopawn(uint8_t* world)
 {
+    {
+        static uint8_t* w;
+        static DWORD t, l;
+        DWORD now = GetTickCount();
+        if (w != world || now - l > 5000)
+        {
+            w = world;
+            t = now;
+        }
+        l = now;
+        if (g_client && !g_solo && g_first_fall && now - t > 60000)
+        {
+            t = now;
+            plog("This player did not appear with Father Carter, joining again");
+            run_cmd(world, L"disconnect");
+            return;
+        }
+    }
     if (g_first_fall && !g_solo)
     {
         au_people(world, 0);
@@ -385,6 +490,12 @@ static int g_af_go;
 static void st_after(uint8_t* world, const wchar_t* lv, double x, double y, DWORD now)
 {
     static DWORD t0, t1, ts;
+    if (g_client && g_first_fall && g_pend_t)
+    {
+        au_people(world, 0);
+        st_put(world, L"Hold", L"All Players Ready. Loading...");
+        return;
+    }
     if (world != g_af_w)
     {
         g_af_w = world;
@@ -403,8 +514,22 @@ static void st_after(uint8_t* world, const wchar_t* lv, double x, double y, DWOR
     }
     if (wcsstr(lv, L"Map_Master_FQ_Hotel"))
     {
-        if (g_af_st == 0 && now - t0 < 5000 && (near2(x, y, -4190.8, -669.9, 400) || (g_client && near2(x, y, ST_X, ST_Y, 600))))
+        if (g_st_force && g_af_st == 0 && g_hosting && now - t0 > 1500 && ex_level("Scenario_Prelude"))
         {
+            g_st_force = 0;
+            t0 = now;
+            g_af_st = 1;
+            plog("Going straight to Father Carter");
+        }
+        if (g_af_st == 0 && ((now - t0 < 90000 && near2(x, y, -4190.8, -669.9, now - t0 < 5000 ? 400 : 250) &&
+                              (now - t0 < 5000 || ex_level("Scenario_Prelude"))) ||
+                             (now - t0 < 5000 && g_client && near2(x, y, ST_X, ST_Y, 600))))
+        {
+            if (now - t0 > 5000)
+            {
+                t0 = now;
+                plog("This player woke up in the first level late, moving to Father Carter");
+            }
             g_af_st = 1;
         }
         if (g_af_st == 1 && now - t0 > (g_client || g_fall_alone ? 2500 : 10000))
@@ -460,7 +585,11 @@ static void st_after(uint8_t* world, const wchar_t* lv, double x, double y, DWOR
         rd_fade(1, 0, 2.2f);
     }
     if (g_af_st >= 4)
+    {
         g_fall_alone = 0;
+        if (kp_mem)
+            kp_drop();
+    }
     if (g_hosting && (g_af_st == 0 || g_af_st >= 3) && now - t0 > 6000 && now - ts > 3000)
     {
         ts = now;
@@ -570,11 +699,14 @@ static void st_tick(uint8_t* world, const wchar_t* a)
             {
                 if (!g_go_done)
                 {
+                    st_stuck(world, now);
                     g_go_done = 1;
                     kp_apply(g_slot);
                     g_host_next = 1;
                     plog("Loading Father Carter for everyone%s", saved ? "" : ", no new save was found");
                 }
+                if (st_stuck(world, now))
+                    return;
                 st_put(world, L"Host", g_st_text);
                 return;
             }
@@ -582,6 +714,10 @@ static void st_tick(uint8_t* world, const wchar_t* a)
         else
         {
             static DWORD rt;
+            static LONG was;
+            if (g_join_state == 5 && was != 5)
+                rt = now;
+            was = g_join_state;
             if (!g_go_done && now - g_go_t > 1500)
             {
                 g_go_done = 1;
@@ -608,6 +744,17 @@ static void st_tick(uint8_t* world, const wchar_t* a)
                     InterlockedExchange(&g_join_state, 9);
                     join_start(L"");
                 }
+            }
+            if (g_go_done && g_join_state == 5 && now - rt > 50000)
+            {
+                rt = now;
+                plog("The way to the host did not open, trying again");
+                st_again("LastShot");
+                g_first_fall = 0;
+                InterlockedExchange(&g_join_state, 9);
+                join_start(L"");
+                st_put(world, L"Wait", g_st_text);
+                return;
             }
             if (g_go_done && g_join_state == 5)
             {
