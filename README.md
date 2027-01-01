@@ -12,7 +12,7 @@
 <img src="https://img.shields.io/github/stars/DroopyDude/TWDSASMULTI?style=for-the-badge&color=e3b341" alt="Stars">
 <img src="https://img.shields.io/github/last-commit/DroopyDude/TWDSASMULTI?style=for-the-badge" alt="Last commit">
 <img src="https://img.shields.io/badge/Platform-PCVR-blue?style=for-the-badge" alt="PCVR">
-<img src="https://img.shields.io/badge/Status-In%20Development-2ea44f?style=for-the-badge" alt="Status">
+<img src="https://img.shields.io/badge/Status-Out%20Now-2ea44f?style=for-the-badge" alt="Status">
 
 <br><br>
 
