@@ -27,6 +27,25 @@ static HANDLE g_plf;
 static HMODULE g_real;
 static uint8_t* g_base;
 
+static void full_speed(void)
+{
+    struct
+    {
+        ULONG v, c, s;
+    } p = {1, 5, 0};
+
+    BOOL(WINAPI * f)
+    (HANDLE, int, void*, DWORD) =
+        (BOOL(WINAPI*)(HANDLE, int, void*, DWORD))(void*)GetProcAddress(GetModuleHandleA("kernel32.dll"), "SetProcessInformation");
+    if (!f)
+        return;
+    if (!f(GetCurrentProcess(), 4, &p, sizeof p))
+    {
+        p.c = 1;
+        f(GetCurrentProcess(), 4, &p, sizeof p);
+    }
+}
+
 static LONGLONG g_mod_x;
 static void cr_crowd(void);
 static void slw_look(double fps, int players);
@@ -1232,6 +1251,7 @@ static int all_together(float* outmax, int* outn)
 static int tg_all(void);
 static int bd_all(int boat);
 static void tg_say(const char* s);
+static void tr_trip(void);
 static int ab_refuse(void);
 static void ab_left(void);
 
@@ -1370,6 +1390,7 @@ static float* wa_loc(uint8_t* a);
 #include "clones.c"
 #include "rest.c"
 #include "extras.c"
+#include "ghost.c"
 #include "custom.c"
 #include "tidyup.c"
 #include "ch1guard.c"
@@ -1443,7 +1464,10 @@ static void apply_patches(void)
     hook_travel_gate();
     mp_init();
     hook_menu();
+    full_speed();
     hook_combat();
+    tr_trip();
+    gs_hook();
     hook_death();
     hook_tick();
     up_start();

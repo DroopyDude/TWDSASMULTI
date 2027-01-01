@@ -21,10 +21,25 @@ static void tg_say(const char* s)
     LeaveCriticalSection(&g_lb_cs);
 }
 
+static int tg_heard(uint8_t* p)
+{
+    static int at;
+    if (!at)
+        at = cb_prop(p, "ReplicatedMovement");
+    if (!at)
+        return 1;
+    float* l = (float*)(p + at + 0x18);
+    if (l[0] != 0 || l[1] != 0 || l[2] != 0)
+        return 1;
+    return 0;
+}
+
 static int tg_dead(uint8_t* p)
 {
     uint8_t r[32] = {0};
-    return de_call(p, "IsDeadOrDying", r) && r[0];
+    if (!de_call(p, "IsDeadOrDying", r) || !r[0])
+        return 0;
+    return !g_client || cb_is(p, "TWDPlayerCharacter") || tg_heard(p);
 }
 
 static int tg_all(void)

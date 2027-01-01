@@ -2528,7 +2528,10 @@ static int ex_do(char k, char** f, int n)
     }
     if (k == 'T' && n >= 3)
     {
-        tm_hear(f, n);
+        if (f[2][0] == 'g')
+            gs_hear(f, n);
+        else
+            tm_hear(f, n);
         return 1;
     }
     if (k == 'a' && n >= 3)

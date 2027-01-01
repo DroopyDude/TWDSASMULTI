@@ -715,6 +715,7 @@ static float q_roll(float* c, const float* ax, const float* want, float w)
 }
 
 #define OB_LOOSE 0
+#define TH_NEW 1
 static DWORD g_late_t;
 static void (*o_Draw)(void*, void*, void*);
 static float g_vb_out[2], g_vb_hand[2][3];
@@ -1768,7 +1769,13 @@ static void vb_calc(uint8_t* mm)
                 memcpy(P[i], x.t, 12);
                 if (i && i % 3 == 0)
                 {
-                    float ax[3] = {d ? -1.f : 1.f, 0, 0};
+                    float sg = d ? -1.f : 1.f, ax[3] = {sg, 0, 0};
+                    if (i == 15 && TH_NEW)
+                    {
+                        ax[0] = sg * 0.9753f;
+                        ax[1] = sg * 0.2205f;
+                        ax[2] = sg * 0.0141f;
+                    }
                     q_rot(x.q, ax, Z[i / 3 - 1]);
                 }
             }
@@ -1852,6 +1859,28 @@ static void vb_calc(uint8_t* mm)
             {
                 q_between(g_vb.h[d].d[f2][0], g_vb.h[d].d[f2][1], ro);
                 q_rot(ro, g_vb.h[d].d[f2][1], e);
+            }
+            if (f2 == 4 && TH_NEW)
+            {
+                float *m = g_vb.h[d].d[4][1], ml = v_len(m), bk[3];
+                if (ml > .1f)
+                {
+                    for (int c = 0; c < 3; c++)
+                        bk[c] = P[1][c] - P[pk][c];
+                    float wide = v_len(bk), k = v_dot(bk, m) / (ml * ml);
+                    for (int c = 0; c < 3; c++)
+                        bk[c] -= m[c] * k;
+                    float bl = v_len(bk);
+                    if (bl > wide * .5f && bl > .1f)
+                    {
+                        for (int c = 0; c < 3; c++)
+                            bk[c] /= bl;
+                        float o = v_dot(e, bk);
+                        if (o > 0)
+                            for (int c = 0; c < 3; c++)
+                                e[c] -= bk[c] * o;
+                    }
+                }
             }
             g_vb.h[d].df[f2] = 1;
         }
@@ -2607,6 +2636,11 @@ static void ob_run(void)
         if (s->own)
             shown = 1;
         if (!s->own && ob_bool(s->act, ah))
+            continue;
+        static int vb;
+        if (!vb)
+            vb = ob_byte(s->p, "bVisible");
+        if (!s->own && vb && !ob_bool(s->p, vb) && de_member(s->act, "OwnerChar") == me)
             continue;
         if (s->ok != 2)
         {

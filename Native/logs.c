@@ -173,6 +173,24 @@ static void pl_trail(const CONTEXT* from, char* o, int size)
     }
 }
 
+static struct
+{
+    uint64_t f;
+    LONG n;
+} pl_cnt[32];
+
+static void pl_tally(uint64_t f)
+{
+    for (int i = 0; i < 32; i++)
+    {
+        if (pl_cnt[i].f != f && pl_cnt[i].f)
+            continue;
+        pl_cnt[i].f = f;
+        InterlockedIncrement(&pl_cnt[i].n);
+        return;
+    }
+}
+
 static int pl_save(EXCEPTION_POINTERS* e)
 {
     static char none[96];
@@ -194,6 +212,7 @@ static int pl_save(EXCEPTION_POINTERS* e)
     }
     if (c.Rip >= (uint64_t)(uintptr_t)obj_live && c.Rip < (uint64_t)(uintptr_t)obj_live + 0x40)
     {
+        pl_tally((uint64_t)(uintptr_t)obj_live);
         if (!pl_up(&c))
             return 0;
         c.Rax = 0;
@@ -208,6 +227,7 @@ static int pl_save(EXCEPTION_POINTERS* e)
     if (!f)
         return 0;
     uint64_t at = b + f->BeginAddress;
+    pl_tally(at);
     if (n <= 12)
     {
         char s[900];
@@ -396,6 +416,52 @@ static void mem_say(void)
          m.ullTotalPhys / 1073741824., g);
 }
 
+static void pl_sum(void)
+{
+    static DWORD t;
+    DWORD n = GetTickCount();
+    if (n - t < 60000)
+        return;
+    double m = (n - t) / 60000.;
+    int first = !t;
+    t = n;
+    LONG all = 0;
+    int b = -1;
+    LONG v[32];
+    for (int i = 0; i < 32; i++)
+    {
+        v[i] = InterlockedExchange(&pl_cnt[i].n, 0);
+        all += v[i];
+        if (v[i] && (b < 0 || v[i] > v[b]))
+            b = i;
+    }
+    if (first || b < 0 || all / m < 60)
+        return;
+    char w[130];
+    pl_where(pl_cnt[b].f, w);
+    char* e = strrchr(w, '+');
+    plog("Skipped %.0f small problems a minute, most of them at mod%s", all / m, e ? e : "");
+}
+
+static double cpu_ghz(void)
+{
+    LARGE_INTEGER f, a, b;
+    QueryPerformanceFrequency(&f);
+    double best = 0;
+    for (int r = 0; r < 3; r++)
+    {
+        uint64_t x = 3;
+        QueryPerformanceCounter(&a);
+        for (int i = 0; i < 40000; i++)
+            __asm__ volatile("imulq %0, %0" : "+r"(x));
+        QueryPerformanceCounter(&b);
+        double s = (double)(b.QuadPart - a.QuadPart) / f.QuadPart, g = s > 0 ? 120000. / s / 1e9 : 0;
+        if (g > best)
+            best = g;
+    }
+    return best;
+}
+
 static void pl_pace(double fps, double top, double mod)
 {
     static DWORD t;
@@ -409,15 +475,31 @@ static void pl_pace(double fps, double top, double mod)
             pw = i;
     LARGE_INTEGER pf;
     QueryPerformanceFrequency(&pf);
-    double pm = pt_n ? pt_s[pw] * 1000 / pf.QuadPart / pt_n : 0;
+    char tops[90] = "";
+    {
+        double k = pt_n ? 1000. / pf.QuadPart / pt_n : 0;
+        double v[12];
+        memcpy(v, pt_s, sizeof v);
+        int c = 0;
+        for (int r = 0; r < 4; r++)
+        {
+            int b = 0;
+            for (int i = 1; i < 12; i++)
+                if (v[i] > v[b])
+                    b = i;
+            c += snprintf(tops + c, sizeof tops - c, "%s%d (%.2f ms)", r ? ", " : "", b + 1, v[b] * k);
+            v[b] = -1;
+        }
+    };
     memset(pt_s, 0, sizeof pt_s);
     pt_n = 0;
+    pl_sum();
     if (!pl_ses || top > 1500)
         return;
     {
         uint8_t* sm = gu_pawn();
         uint8_t* sl[8];
-        slw_look(fps, sm && cb_names ? cb_players(sm, sl) : 0);
+        slw_look(mod > 3 && fps > 19 ? 19 : fps, sm && cb_names ? cb_players(sm, sl) : 0);
     }
     if (fps < 50)
     {
@@ -433,7 +515,8 @@ static void pl_pace(double fps, double top, double mod)
                  fps, mod, send, k, *(int32_t*)(g_base + 0x69D50A4), cx_n, cx_ln);
             char gt[420];
             gw_text(gt, sizeof gt);
-            plog("The busiest part of the mod is part %d, %.1f ms%s%s", pw + 1, pm, gt[0] ? ". Since the map loaded: " : "", gt);
+            plog("The busiest parts of the mod are %s%s%s", tops, gt[0] ? ". Since the map loaded: " : "", gt);
+            plog("The processor runs at about %.1f GHz right now", cpu_ghz());
             mem_say();
         }
     }

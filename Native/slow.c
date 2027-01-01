@@ -52,7 +52,7 @@ static void slw_say(void)
         if (k > 660)
             break;
     }
-    plog("Very low frame rate. The game was working %d%% of the time and waiting the rest", slw_busy);
+    plog("The game runs slowly here. It was working %d%% of the time and waiting the rest", slw_busy);
     plog("Where the time went: %s", b);
 }
 
@@ -65,6 +65,7 @@ static DWORD WINAPI slw_loop(void* x)
     uint64_t lo = (uint64_t)(uintptr_t)g_base + 0x1000, hi = lo + 0x51E8000;
     if (!h)
     {
+        plog("The game runs slowly here, but it could not be measured");
         InterlockedExchange(&slw_on, 0);
         return 0;
     }
@@ -131,6 +132,8 @@ static DWORD WINAPI slw_loop(void* x)
         slw_busy = 100;
     if (slw_s > 50)
         slw_say();
+    else
+        plog("The game runs slowly here, but it could not be measured (%d)", slw_s);
     InterlockedExchange(&slw_on, 0);
     return 0;
 }

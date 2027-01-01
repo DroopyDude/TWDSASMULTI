@@ -1510,6 +1510,52 @@ static int tr_light(void)
     return n;
 }
 
+static uint8_t* tb_gone[256];
+static int tb_gn;
+static uint8_t* tb_gw;
+
+static void tb_off(uint8_t* o)
+{
+    if (tb_gw != tr_world)
+    {
+        tb_gw = tr_world;
+        tb_gn = 0;
+    }
+    uint8_t z[16] = {1};
+    de_call(o, "SetActorHiddenInGame", z);
+    z[0] = 0;
+    de_call(o, "SetActorEnableCollision", z);
+    for (int i = 0; i < tb_gn; i++)
+        if (tb_gone[i] == o)
+            return;
+    if (tb_gn < 256)
+        tb_gone[tb_gn++] = o;
+}
+
+static void tb_again(void)
+{
+    static DWORD t;
+    static int hb;
+    DWORD now = GetTickCount();
+    if (now - t < 500 || tb_gw != tr_world)
+        return;
+    t = now;
+    int n = 0;
+    for (int i = 0; i < tb_gn; i++)
+    {
+        uint8_t* o = tb_gone[i];
+        if (!obj_alive(o) || actor_world(o) != tr_world)
+            continue;
+        if (!hb)
+            hb = ob_byte(o, "bHidden");
+        if (hb > 0 && !ob_bool(o, hb))
+        {
+            tb_off(o);
+            n++;
+        }
+    }
+}
+
 static int tb_inside(int hide);
 static void tb_cards(void);
 static void tb_near(void);
@@ -2379,6 +2425,216 @@ static void tr_back(uint8_t* me)
         de_call(pc, "SetControlRotation", q);
 }
 
+static void (*o_Trip)(uint8_t*, uint64_t);
+static DWORD gs_away;
+
+static void h_Trip(uint8_t* gi, uint64_t name)
+{
+    if (g_client && g_trial && !g_solo && cb_names)
+    {
+        char n[200];
+        tr_long((uint8_t*)&name, n, 200);
+        if (n[0] && !strstr(n, "Startup") && !strstr(n, "FrontEnd"))
+        {
+            plog("Only the host can change the map");
+            tg_say("Only the host can change the map.");
+            return;
+        }
+    }
+    gs_away = GetTickCount() | 1;
+    o_Trip(gi, name);
+}
+
+static void tr_trip(void)
+{
+    static const uint8_t b[16] = {0x40, 0x55, 0x53, 0x56, 0x48, 0x8D, 0x6C, 0x24, 0xB9, 0x48, 0x81, 0xEC, 0xF0, 0x00, 0x00, 0x00};
+    hook_fn("MapChange", 0x2020940, b, 16, (void*)h_Trip, (void**)&o_Trip);
+}
+
+static uint8_t* tr_sub(uint8_t* o, const char* st, const char* n, int* mask)
+{
+    char a[80];
+    for (uint8_t* c = *(uint8_t**)(o + 0x10); c; c = *(uint8_t**)(c + 0x40))
+        for (uint8_t* p = *(uint8_t**)(c + 0x50); !CB_BAD(p); p = *(uint8_t**)(p + 0x20))
+        {
+            if (strcmp(cb_name(p + 0x10, a), st))
+                continue;
+            uint8_t* s = *(uint8_t**)(p + 0x78);
+            for (uint8_t* q = CB_BAD(s) ? NULL : *(uint8_t**)(s + 0x50); !CB_BAD(q); q = *(uint8_t**)(q + 0x20))
+                if (!strcmp(cb_name(q + 0x10, a), n))
+                {
+                    if (mask)
+                    {
+                        *mask = q[0x7A];
+                        return o + *(int32_t*)(p + 0x4C) + *(int32_t*)(q + 0x4C) + q[0x79];
+                    }
+                    return o + *(int32_t*)(p + 0x4C) + *(int32_t*)(q + 0x4C);
+                }
+            return NULL;
+        }
+    return NULL;
+}
+
+static void tr_glare(uint8_t* me, int dead)
+{
+    static uint8_t *cam, *v[2], *b[2];
+    static int m[2], on, was[2];
+    static float old[2];
+    static DWORD t;
+    DWORD now = GetTickCount();
+    if (dead)
+        t = now;
+    int want = dead || now - t < 1500;
+    uint8_t* c = de_member(me, "CameraComponent");
+    if (!c || !obj_alive(c))
+    {
+        on = 0;
+        cam = NULL;
+        return;
+    }
+    if (c != cam)
+    {
+        cam = c;
+        on = 0;
+        static const char* const n[2] = {"AutoExposureSpeedUp", "AutoExposureSpeedDown"};
+        for (int i = 0; i < 2; i++)
+        {
+            char w[60];
+            snprintf(w, 60, "bOverride_%s", n[i]);
+            v[i] = tr_sub(c, "PostProcessSettings", n[i], NULL);
+            b[i] = tr_sub(c, "PostProcessSettings", w, &m[i]);
+        };
+    }
+    if (!v[0] || !v[1] || !b[0] || !b[1] || want == on || !t)
+        return;
+    on = want;
+    for (int i = 0; i < 2; i++)
+    {
+        if (want)
+        {
+            old[i] = *(float*)v[i];
+            was[i] = (*b[i] & m[i]) != 0;
+            *(float*)v[i] = 0;
+            *b[i] |= (uint8_t)m[i];
+        }
+        else
+        {
+            *(float*)v[i] = old[i];
+            if (!was[i])
+                *b[i] &= (uint8_t)~m[i];
+        }
+    }
+}
+
+static int gs_over, gs_pick;
+static int gs_on(void);
+static void gs_menu(uint8_t* d, int dead);
+static void gs_maps(uint8_t* w);
+static void gs_open(void);
+static void gs_tick(void);
+static void gs_hear(char** f, int n);
+
+static void tr_page(uint8_t* me)
+{
+    static DWORD t, s;
+    static uint8_t* pg[4];
+    static int n;
+    DWORD now = GetTickCount();
+    if (now - t < 60 || g_solo || (!g_client && !g_hosting))
+        return;
+    t = now;
+    int dead = tg_dead(me) || gs_over;
+    tr_glare(me, dead);
+    gs_open();
+    if (!g_client && !dead)
+        return;
+    if (now - s > (dead ? 100u : 700u))
+    {
+        s = now;
+        n = 0;
+        int i = 0;
+        uint8_t* o;
+        char a[80];
+        while (n < 4 && (o = gx_next(&i, CX("WBP_PauseMenu_C", 0))))
+            if (obj_alive(o) && strncmp(cb_name(o, a), "Default__", 9))
+                pg[n++] = o;
+    }
+    int open = 0;
+    for (int i = 0; i < n; i++)
+    {
+        uint8_t* o = pg[i];
+        if (!obj_alive(o))
+            continue;
+        uint8_t *sw = de_member(o, "WidgetSwitcher_Root"), *w = de_member(o, "WBP_WaveMode"), *d = de_member(o, "WBP_DeathMenu"),
+                *b = de_member(o, "BTNMapSelect");
+        uint8_t q[32] = {0};
+        if (g_client && b && obj_alive(b))
+        {
+            static int vo;
+            if (!vo)
+                vo = cb_prop(b, "Visibility");
+            if (vo && b[vo] == 0)
+            {
+                q[0] = 1;
+                de_call(b, "SetVisibility", q);
+                memset(q, 0, 32);
+            }
+        }
+        if (!sw || !w || !obj_alive(sw))
+            continue;
+        if (d && obj_alive(d))
+            gs_menu(d, dead);
+        if (!de_call(sw, "GetActiveWidget", q))
+            continue;
+        uint8_t* act = *(uint8_t**)q;
+        if (gs_over && !g_client && gs_pick)
+        {
+            if (gs_pick == 1)
+            {
+                uint8_t z[32] = {0};
+                memcpy(z, &w, 8);
+                de_call(sw, "SetActiveWidget", z);
+                uint8_t *in2 = de_member(w, "WaveModeSwitcher"), *mp = de_member(w, "HBOX_MapSelect");
+                if (in2 && mp && obj_alive(in2))
+                {
+                    memset(z, 0, 32);
+                    memcpy(z, &mp, 8);
+                    de_call(in2, "SetActiveWidget", z);
+                }
+                open = 1;
+                gs_maps(w);
+                continue;
+            }
+            if (act == w)
+            {
+                open = 1;
+                continue;
+            }
+        }
+        if (gs_over ? act == d : act != w)
+            continue;
+        uint8_t* to = dead ? d : NULL;
+        if (to && obj_alive(to))
+        {
+            memset(q, 0, 32);
+            memcpy(q, &to, 8);
+            de_call(sw, "SetActiveWidget", q);
+            uint8_t* in = de_member(to, "WidgetSwitcher_Root");
+            memset(q, 0, 32);
+            if (in && obj_alive(in))
+                de_call(in, "SetActiveWidgetIndex", q);
+            de_menu(to);
+        }
+        else
+        {
+            memset(q, 0, 32);
+            de_call(sw, "SetActiveWidgetIndex", q);
+        }
+    }
+    if (gs_pick)
+        gs_pick = open ? 2 : 0;
+}
+
 static void trial_tick(void)
 {
     static DWORD t;
@@ -2405,6 +2661,8 @@ static void trial_tick(void)
     if (!me)
         return;
     uint8_t* w = actor_world(me);
+    tr_page(me);
+    gs_tick();
     if (w != tr_world)
     {
         tr_world = w;
@@ -2439,6 +2697,7 @@ static void trial_tick(void)
         tr_rules(tr_rule);
     }
     tb_tick();
+    tb_again();
     if (tr_step == 0)
     {
         if (!g_client && !tr_gm())
@@ -3162,10 +3421,7 @@ static int tb_inside(int hide)
                 if (mine || e[0] > 75 || e[1] > 75 || e[2] > 110 || !strstr(t[k].n, "FoldableTable") || strstr(cn, "Spawner") ||
                     strstr(cb_name(*(uint8_t**)(o + 0x10), a), "Instanced") || wa_bit(ow, "bHidden") == 1)
                     continue;
-                uint8_t z[16] = {1};
-                de_call(ow, "SetActorHiddenInGame", z);
-                z[0] = 0;
-                de_call(ow, "SetActorEnableCollision", z);
+                tb_off(ow);
                 hits++;
                 break;
             }
@@ -3502,10 +3758,7 @@ static int tb_sail(void)
         uint8_t* o = q ? *(uint8_t**)(q + (size_t)(i & 0xFFFF) * 0x18) : NULL;
         if (!o || !obj_live(o) || !strncmp(cb_name(o, a), "Default__", 9) || !cb_is(o, "Actor") || actor_world(o) != tr_world)
             continue;
-        uint8_t z[16] = {1};
-        de_call(o, "SetActorHiddenInGame", z);
-        z[0] = 0;
-        de_call(o, "SetActorEnableCollision", z);
+        tb_off(o);
         n++;
     };
     return n;
@@ -3550,10 +3803,7 @@ static int tb_way(void)
         }
         if (!d)
             continue;
-        uint8_t z[16] = {1};
-        de_call(o, "SetActorHiddenInGame", z);
-        z[0] = 0;
-        de_call(o, "SetActorEnableCollision", z);
+        tb_off(o);
         n++;
     }
     tb_sail();

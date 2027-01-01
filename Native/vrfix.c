@@ -930,6 +930,9 @@ static void pv_tick(void)
 
 static int vx_n = -1;
 static DWORD vx_t;
+static char hp_want[60];
+static int sc_pose_id(uint8_t* hand, const char* name);
+static int sc_pose(uint8_t* hand, int id);
 static uint8_t* pb_widget(uint8_t* ui);
 static float hn_gap(const float* a, const float* b);
 static int g_im_now;

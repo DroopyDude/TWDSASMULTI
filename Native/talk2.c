@@ -179,6 +179,90 @@ static uint8_t* tk_find(const char* s)
     return b;
 }
 
+static uint8_t *rt_first, *rt_fnpc;
+static float tk_apart(uint8_t* p, uint8_t* npc);
+
+static struct
+{
+    uint8_t *npc, *pawn;
+    DWORD t, seen;
+} tk_ar[96];
+
+static float tk_talk(uint8_t* npc)
+{
+    int o = cb_prop(npc, "DialogueRange");
+    float r = o ? *(float*)(npc + o) : 0;
+    return r >= 150 && r <= 400 ? r + 50 : 350.f;
+}
+
+static void tk_arrive(DWORD now)
+{
+    static DWORD t;
+    if (now - t < 100)
+        return;
+    t = now;
+    uint8_t* me = gu_pawn();
+    if (!me)
+        return;
+    uint8_t* l[8];
+    int k = cb_players(me, l);
+    if (k < 2)
+        return;
+    for (int i = 0; i < g_skn[SK_NPC]; i++)
+    {
+        uint8_t* n = g_sk[SK_NPC][i];
+        if (!obj_alive(n))
+            continue;
+        float* c = wa_loc(n);
+        if (!c)
+            continue;
+        for (int j = 0; j < k; j++)
+        {
+            float* z = l[j] && obj_alive(l[j]) ? wa_loc(l[j]) : NULL;
+            if (!z || fabsf(z[0] - c[0]) > 450 || fabsf(z[1] - c[1]) > 450 || fabsf(z[2] - c[2]) > 250 || !tk_near(l[j], n, tk_talk(n)) ||
+                tg_dead(l[j]))
+                continue;
+            int e = -1, f = 0;
+            for (int x = 0; x < 96 && e < 0; x++)
+            {
+                if (tk_ar[x].npc == n && tk_ar[x].pawn == l[j])
+                    e = x;
+                if (now - tk_ar[x].seen > now - tk_ar[f].seen)
+                    f = x;
+            }
+            if (e < 0)
+            {
+                e = f;
+                tk_ar[e].npc = n;
+                tk_ar[e].pawn = l[j];
+                tk_ar[e].t = now;
+            }
+            else if (now - tk_ar[e].seen > 1200)
+                tk_ar[e].t = now;
+            tk_ar[e].seen = now;
+        }
+    }
+}
+
+static uint8_t* tk_early(uint8_t* npc, uint8_t** l, int k)
+{
+    uint8_t* b = NULL;
+    DWORD now = GetTickCount(), bt = 0;
+    for (int x = 0; x < 96; x++)
+    {
+        if (!tk_ar[x].npc || tk_ar[x].npc != npc || now - tk_ar[x].seen > 1200 || !cb_in(l, k, tk_ar[x].pawn) ||
+            !obj_alive(tk_ar[x].pawn) || tg_dead(tk_ar[x].pawn))
+            continue;
+        DWORD a = now - tk_ar[x].t;
+        if (!b || a > bt + 150 || (a + 150 > bt && tk_apart(tk_ar[x].pawn, npc) < tk_apart(b, npc)))
+        {
+            b = tk_ar[x].pawn;
+            bt = a;
+        }
+    }
+    return b;
+}
+
 static void tk_owner(uint8_t* dlg, uint8_t* npc)
 {
     if (g_tk.dlg == dlg && g_tk.pawn && obj_alive(g_tk.pawn))
@@ -232,6 +316,17 @@ static void tk_owner(uint8_t* dlg, uint8_t* npc)
         }
         if (b && pd > 450.f * 450.f)
             p = b;
+        uint8_t* e = tk_early(npc, l, k);
+        if (p == me || p == b)
+        {
+            if (e)
+                p = e;
+            else if (b && p == me && bd * 2.25f < pd)
+                p = b;
+        }
+        if (!e && rt_first && rt_fnpc == npc && cb_in(l, k, rt_first) && obj_alive(rt_first) && tk_near(rt_first, npc, 900) &&
+            !tg_dead(rt_first))
+            p = rt_first;
     }
     if (had)
         p = had;
@@ -886,6 +981,47 @@ static void tk_range(void)
     }
 }
 
+static void tk_keys(void)
+{
+    static int down;
+    static float x, y;
+    if (!g_is_flat || !cb_names)
+    {
+        down = 0;
+        return;
+    }
+    uint8_t* me = gu_pawn();
+    if (!me || !cb_is(me, "TWDPlayerCharacter"))
+        return;
+    if (!me[0x4268] || (tk_in_mp() && (!g_tk.listen || !tk_mine())))
+    {
+        down = 0;
+        x = y = 0;
+        return;
+    }
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    if (pid != GetCurrentProcessId())
+        return;
+#define TK_K(a, b) ((GetAsyncKeyState(a) | GetAsyncKeyState(b)) & 0x8000 ? 1 : 0)
+    float h = (float)(TK_K('D', VK_RIGHT) - TK_K('A', VK_LEFT)), v = (float)(TK_K('S', VK_DOWN) - TK_K('W', VK_UP));
+    if (h != 0 || v != 0)
+    {
+        x = h;
+        y = v;
+        down = 1;
+    }
+    else
+        down = 0;
+    if (x == 0 && y == 0)
+        return;
+    uint8_t* cam = ((uint8_t * (*)(uint8_t*))(g_base + 0x1FABF50))(me);
+    if (!cam || !obj_alive(cam))
+        return;
+    *(float*)(cam + 0x8C0) = x;
+    *(float*)(cam + 0x8C4) = y;
+}
+
 static void tk_show(void)
 {
     static DWORD t;
@@ -1075,6 +1211,17 @@ static void tk_grey(void)
             }
         last = g;
         g_tk.wid = w;
+        if (w && !g && g_is_flat)
+        {
+            static int told;
+            static DWORD ht;
+            if (told < 3 && now - ht > 20000)
+            {
+                told++;
+                ht = now;
+                tg_say("Hold F to answer. Pick with W A S D, then let go of F.");
+            }
+        }
         return;
     }
     if (g == last)
@@ -1424,6 +1571,8 @@ static void tk_tick(void)
     }
     static DWORD t;
     DWORD now = GetTickCount();
+    if (g_hosting)
+        tk_arrive(now);
     if (g_hosting && now - t > 300)
     {
         t = now;

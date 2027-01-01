@@ -43,7 +43,7 @@ static int g_lb_n;
 static char g_join_code[12];
 static volatile LONG g_join_state;
 static volatile LONG g_join_gen;
-#define TWDMP_VERSION "1.0.4"
+#define TWDMP_VERSION "1.0.5"
 #include "update.c"
 static const char* k_join_text[] = {"Idle", "Trying",  "Invalid", "Banned", "Joined",      "Live",        "NoHost",
                                     "Full", "Version", "Member",  "Story",  "Unreachable", "ServersFull", "Kicked"};
@@ -1445,7 +1445,8 @@ static const char* look_allowed(const char* id, int sl)
         return look_own(id) ? id : "-";
     const char* v = id[0] == '+' ? "+" : "";
     const char* d = strchr(id, '.');
-    if (g_ss[sl].npc[k_av[i].cat])
+    int all = 0;
+    if (all || g_ss[sl].npc[k_av[i].cat])
         snprintf(b, 24, "%s%s", v, k_av[i].id);
     else
     {

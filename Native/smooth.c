@@ -1424,6 +1424,7 @@ static int sm_carry(uint8_t* o, uint8_t* me)
 }
 
 static int sm_walk = -1;
+#define SM_LIE 1
 
 static int sm_feet(uint8_t* o)
 {
@@ -1478,6 +1479,14 @@ static void sm_body(SmP* p)
     if (!sm_walk)
         return;
     p->pw = pw;
+    if (SM_LIE && tg_dead(pw))
+    {
+        p->stand = 0;
+        p->walk = 0;
+        p->vel[0] = p->vel[1] = p->vsum[0] = p->vsum[1] = p->vdt = 0;
+        sm_put(p);
+        return;
+    }
     if (!mv)
     {
         mv = ob_fn(av, "K2_SetWorldLocationAndRotation");

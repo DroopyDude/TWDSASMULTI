@@ -668,13 +668,14 @@ static int h_WtPick(uint8_t* ai, uint8_t* list)
     int n = *(int32_t*)(list + 8);
     if (!w || !e || r >= n || !obj_alive(w))
         return r;
+    int gho = gs_is(*(uint8_t**)(e + r * 0x38));
     float* me = wt_loc(w);
     if (!me)
-        return r;
+        return gho ? -1 : r;
     uint8_t* l[8];
     int np = cb_players(w, l);
     if (np < 2)
-        return r;
+        return gho ? -1 : r;
     int in = 0;
     for (int i = 0; i < np; i++)
         if (l[i] == *(uint8_t**)(e + r * 0x38))
@@ -708,7 +709,7 @@ static int h_WtPick(uint8_t* ai, uint8_t* list)
     {
         at[i] = -1;
         float* z = wt_loc(l[i]);
-        if (!z || !obj_alive(l[i]))
+        if (!z || !obj_alive(l[i]) || gs_is(l[i]))
             continue;
         int was = l[i] == wt_g[k].who;
         for (int j = 0; j < n; j++)
@@ -740,7 +741,7 @@ static int h_WtPick(uint8_t* ai, uint8_t* list)
     if (best < 0)
         best = cur >= 0 ? cur : any;
     if (best < 0)
-        return r;
+        return gho ? -1 : r;
     if (cur >= 0 && best != cur && (now - wt_g[k].since < 1500 || (!full[cur] && gap[best] > gap[cur] * .75f - 40)))
         best = cur;
     if (l[best] != wt_g[k].who)

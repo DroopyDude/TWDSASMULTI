@@ -489,8 +489,95 @@ static void vf_slots(void)
     }
 }
 
+static uint64_t sm_id(uint8_t* o);
+
+static void vf_born_ok(void)
+{
+    static struct
+    {
+        uint8_t* p;
+        uint64_t id;
+        DWORD t;
+        int up;
+    } a[8];
+
+    static DWORD t;
+    static int om, ob;
+    DWORD now = GetTickCount();
+    if (!g_client || !cb_names || now - t < 30)
+        return;
+    t = now;
+    uint8_t* me = gu_pawn();
+    if (!me)
+        return;
+    if (!om)
+    {
+        om = cb_prop(me, "CurrentMaxHealth");
+        ob = cb_prop(me, "MaxHealth");
+    }
+    if (!om || !ob)
+        return;
+    uint8_t* l[8];
+    int n = cb_players(me, l);
+    for (int i = 0; i < n; i++)
+    {
+        uint8_t* p = l[i];
+        if (!p || !obj_alive(p) || !cb_is(p, "TWDPlayerCharacter"))
+            continue;
+        int k = -1, e = 0;
+        uint64_t id = sm_id(p);
+        for (int j = 0; j < 8; j++)
+        {
+            if (a[j].p == p && a[j].id == id)
+                k = j;
+            if (now - a[j].t > now - a[e].t)
+                e = j;
+        }
+        if (k < 0)
+        {
+            k = e;
+            a[k].p = p;
+            a[k].id = id;
+            a[k].t = now;
+            a[k].up = 0;
+        }
+        if (a[k].up)
+            continue;
+        if (now - a[k].t > 20000)
+        {
+            a[k].up = 1;
+            continue;
+        }
+        float *m = (float*)(p + om), *h = (float*)(p + 0x3EC0);
+        if (*m <= 0)
+        {
+            uint8_t z[64] = {0};
+            de_call(p, "UpdateCurrentMaxHealthValue", z);
+            if (*m <= 0)
+                *m = *(float*)(p + ob) > 0 ? *(float*)(p + ob) : 100.f;
+        }
+        if (*h > 0)
+        {
+            if (now - a[k].t > 4000)
+                a[k].up = 1;
+            continue;
+        }
+        float keep = *h;
+        *h = *m;
+        if (tg_dead(p))
+        {
+            *h = keep;
+            a[k].up = 1;
+            continue;
+        }
+        char w[40] = "-";
+        de_pawn_name(p, w);
+    }
+}
+
 static void vf_tick(void)
 {
+    vf_born_ok();
     if (cb_names && (g_client || g_hosting))
         vf_bodies();
     fl_tick();
@@ -521,17 +608,6 @@ static void vf_tick(void)
     }
     if (!om || !ob || !of)
         return;
-    uint8_t* l[8];
-    int n = cb_players(me, l);
-    for (int i = 0; i < n; i++)
-        if (cb_is(l[i], "TWDPlayerCharacter") && *(float*)(l[i] + om) <= 0)
-        {
-            uint8_t z[64] = {0};
-            de_call(l[i], "UpdateCurrentMaxHealthValue", z);
-            float a = *(float*)(l[i] + om);
-            if (a <= 0)
-                *(float*)(l[i] + om) = *(float*)(l[i] + ob) > 0 ? *(float*)(l[i] + ob) : 100.f;
-        }
     uint8_t* fl = *(uint8_t**)(me + of);
     if (fl && obj_alive(fl) && seen == me)
         return;

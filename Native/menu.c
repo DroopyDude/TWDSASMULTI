@@ -250,6 +250,7 @@ static void wa_list(void);
 static int g_wl_auto;
 static void sc_panels(void);
 static void hm_tick(void);
+static void tk_keys(void);
 static int hm_leave(void);
 static void hm_remove(int i, int ban);
 static void sc_show(void);
@@ -345,6 +346,7 @@ static void menu_all(uint8_t* self)
 
     sk_tick();
     pl_at(2);
+    tk_keys();
     fo_tick();
     fo_rigs();
     pl_at(3);
@@ -356,7 +358,9 @@ static void menu_all(uint8_t* self)
     sk_icons();
     md_tick();
     pz_tick();
+    pl_at(10);
     sm_tick();
+    pl_at(11);
     rs_tick();
     qi_tick();
     lv_tick();

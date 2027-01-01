@@ -214,6 +214,11 @@ static uint8_t* cb_source(uint8_t** l, int n, uint8_t* inst, uint8_t* causer)
     return NULL;
 }
 
+static uint8_t* actor_world(uint8_t* a);
+static int tg_dead(uint8_t* p);
+static int de_pawn_name(uint8_t* pawn, char* nm);
+static int obj_alive(uint8_t* o);
+
 static int cb_fallen(uint8_t* p)
 {
     for (int i = 0; i < 8; i++)
@@ -239,6 +244,37 @@ static void cb_fall(uint8_t* p)
     g_fallen[k].pawn = p;
     g_fallen[k].t = now;
     g_fallen[k].step = 1;
+}
+
+static struct
+{
+    uint8_t *p, *w;
+    int32_t id;
+    DWORD t;
+    int back;
+} cb_new[8];
+
+static char cb_why[120];
+
+static int cb_fresh(uint8_t* p)
+{
+    uint8_t* w = actor_world(p);
+    int32_t id = *(int32_t*)(p + 0xC);
+    int e = 0;
+    DWORD now = GetTickCount();
+    for (int i = 0; i < 8; i++)
+    {
+        if (cb_new[i].p == p && cb_new[i].w == w && cb_new[i].id == id)
+            return now - cb_new[i].t < 8000;
+        if (!cb_new[i].p || now - cb_new[i].t > now - cb_new[e].t)
+            e = i;
+    }
+    cb_new[e].p = p;
+    cb_new[e].w = w;
+    cb_new[e].id = id;
+    cb_new[e].t = now;
+    cb_new[e].back = 0;
+    return 1;
 }
 
 static int cb_prop(uint8_t* obj, const char* name)
@@ -324,6 +360,8 @@ static void lf_see(uint8_t* f);
 static int rm_skip(uint8_t* o, uint8_t* f);
 #define h_PE2 h_PE
 static volatile int g_trial;
+static int gs_is(void* p);
+static int gs_ask(const char* n);
 static int tm_pe(uint8_t* o, uint8_t* f, uint8_t* parms);
 static int hn_mine(uint8_t* o, uint8_t* f);
 static int sm_live;
@@ -445,6 +483,11 @@ static void h_PE2(void* obj, void* fn, void* parms)
         int n = cb_players((uint8_t*)obj, l);
         uint8_t* who = *(uint8_t**)parms;
         uint8_t* has = cb_held_by((uint8_t*)obj);
+        if (gs_is(who))
+        {
+            ((uint8_t*)parms)[*(uint16_t*)(f + 0xB8)] = 0;
+            return;
+        }
         if (cb_in(l, n, who) && wk_theirs((uint8_t*)obj, who))
         {
             ((uint8_t*)parms)[*(uint16_t*)(f + 0xB8)] = 0;
@@ -480,7 +523,17 @@ static void h_PE2(void* obj, void* fn, void* parms)
         const char* why = "";
         uint8_t* who = cb_source(l, n, inst, causer);
         int melee = causer && !p[0x20] && cb_is(causer, "TWDWeaponActor") && !cb_is(causer, "TWDWeaponGun");
-        if (cb_fallen(obj))
+        if (gs_is(obj))
+        {
+            *res = 0;
+            why = " (ghost)";
+        }
+        else if (cb_fresh((uint8_t*)obj))
+        {
+            *res = 0;
+            why = " (just arrived)";
+        }
+        else if (cb_fallen(obj))
         {
             *res = 0;
             why = " (already down)";
@@ -495,6 +548,15 @@ static void h_PE2(void* obj, void* fn, void* parms)
             *res = 0;
             why = g_hub_map ? " (blocked, resting place)" : " (blocked, friendly fire is off)";
         }
+        if (*res > 0)
+        {
+            char c1[80], c2[80];
+            snprintf(cb_why, 120, "%s, %s",
+                     causer       ? cb_name(*(uint8_t**)(causer + 0x10), c1)
+                     : who == obj ? "themselves"
+                                  : "the world",
+                     *(uint8_t**)(p + 8) ? cb_name(*(uint8_t**)(p + 8), c2) : "-");
+        }
         static DWORD t;
         if (GetTickCount() - t > 250)
         {
@@ -504,8 +566,77 @@ static void h_PE2(void* obj, void* fn, void* parms)
     }
     else
     {
+        if (cb_fresh((uint8_t*)obj) || gs_is(obj))
+            r[0] = 0;
         if (r[0])
+        {
             cb_fall(obj);
+            char w9[40] = "A player";
+            de_pawn_name((uint8_t*)obj, w9);
+            plog("%s died. The last damage came from %s", w9, cb_why[0] ? cb_why : "the world");
+            cb_why[0] = 0;
+        }
+    }
+}
+
+static void cb_arrive(int settled)
+{
+    static DWORD t;
+    DWORD now = GetTickCount();
+    if (now - t < 200 || !cb_names || g_solo)
+        return;
+    t = now;
+    uint8_t* me = gu_pawn();
+    if (!me)
+        return;
+    uint8_t* l[8];
+    int n = cb_players(me, l);
+    for (int i = 0; i < n; i++)
+    {
+        if (!l[i] || !obj_alive(l[i]))
+            continue;
+        cb_fresh(l[i]);
+        int e = -1;
+        for (int j = 0; j < 8; j++)
+            if (cb_new[j].p == l[i] && cb_new[j].id == *(int32_t*)(l[i] + 0xC))
+                e = j;
+        if (e < 0 || cb_new[e].back > 2)
+            continue;
+        int down = tg_dead(l[i]);
+        if (!down)
+        {
+            if (cb_new[e].back == 1 && now - cb_new[e].t > 30000)
+                cb_new[e].back = 3;
+            continue;
+        }
+        if (!cb_new[e].back)
+        {
+            if (now - cb_new[e].t > 12000)
+            {
+                cb_new[e].back = 3;
+                continue;
+            }
+            cb_new[e].back = 1;
+            char w[40] = "A player";
+            de_pawn_name(l[i], w);
+            plog("%s was already dead when they arrived, bringing them back", w);
+        }
+        static DWORD asked;
+        if (!settled || now - asked < 3000)
+            continue;
+        asked = now;
+        char w[40];
+        if (!de_pawn_name(l[i], w))
+            continue;
+        cb_new[e].back++;
+        EnterCriticalSection(&g_lb_cs);
+        for (int j = 0; j < 8; j++)
+            if (!g_revive[j][0])
+            {
+                snprintf(g_revive[j], 28, "%.27s", w);
+                break;
+            }
+        LeaveCriticalSection(&g_lb_cs);
     }
 }
 
@@ -519,6 +650,7 @@ static void cb_tick(uint8_t* world, int settled)
 {
     if (!g_hosting || !world)
         return;
+    cb_arrive(settled);
     static uint8_t* lw;
     static DWORD ck;
     static int marked;
@@ -546,6 +678,8 @@ static void cb_tick(uint8_t* world, int settled)
                 break;
             }
         LeaveCriticalSection(&g_lb_cs);
+        if (nm[0] && g_trial && !gs_ask(nm))
+            return;
         if (nm[0])
         {
             wchar_t w[80];

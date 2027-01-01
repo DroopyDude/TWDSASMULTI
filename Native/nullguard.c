@@ -256,8 +256,42 @@ static void stab_guard(const char* name, uint32_t rva, const uint8_t* orig, size
     write_code(g_base + rva, j, n);
 }
 
+static int ng_hands = 1;
+static void (*o_Packed)(uint8_t*, uint8_t*, uint8_t*, uint8_t*);
+
+static void h_Packed(uint8_t* mv, uint8_t* now, uint8_t* wait, uint8_t* old)
+{
+    static DWORD t;
+    static int on;
+    if (ng_hands && g_client && !g_solo && now)
+    {
+        int hold = mv[0x179] == 6 || (now[0x2C0 + 0x7C + 0x5D] & 1) || (now[0x2C0 + 0x17C + 0x5D] & 1);
+        DWORD n = GetTickCount();
+        if (hold)
+        {
+            on = 1;
+            t = n;
+        }
+        else if (on && n - t > 1500)
+            on = 0;
+        if (on)
+            ((void (*)(uint8_t*, uint8_t*, uint8_t*))(g_base + 0x13ED8C0))(mv, now, old);
+    }
+    o_Packed(mv, now, wait, old);
+}
+
+static void ng_climb(void)
+{
+    static const uint8_t a[15] = {0x40, 0x53, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xEC, 0xE0, 0x00, 0x00, 0x00},
+                         b[14] = {0x48, 0x8B, 0xC4, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x48, 0x8D, 0xA8, 0x48, 0xFA};
+    if (!verify("ClimbMove", 0x13ED8C0, b, 14))
+        return;
+    hook_fn("MoveWithHands", 0x3E449B0, a, 15, (void*)h_Packed, (void**)&o_Packed);
+}
+
 static void ng_hooks(void)
 {
+    ng_climb();
     static const uint8_t s1[15] = {0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x56, 0x48, 0x8D, 0xAC, 0x24, 0x50, 0xEF, 0xFF, 0xFF},
                          s2[16] = {0x4C, 0x8B, 0xDC, 0x55, 0x53, 0x56, 0x57, 0x41, 0x57, 0x49, 0x8D, 0xAB, 0x18, 0xFF, 0xFF, 0xFF},
                          s3[18] = {0x4C, 0x8B, 0xDC, 0x55, 0x57, 0x41, 0x56, 0x49, 0x8D,

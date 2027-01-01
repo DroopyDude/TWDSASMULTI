@@ -247,6 +247,98 @@ static void gx_bound(uint8_t* c, float* lo, float* hi)
     memcpy(hi, p + ob_at(f, "Max"), 12);
 }
 
+static uint8_t* gx_sm;
+static float gx_sk;
+
+static void gx_wrap(uint8_t* o)
+{
+    uint8_t* m = arm_paint(o, "Shell");
+    uint8_t* f = de_method(o, "SetMaterial");
+    if (!m || !f)
+        return;
+    uint8_t q[64] = {0};
+    memcpy(q + ob_at(f, "Material"), &m, 8);
+    o_PE(o, f, q);
+}
+
+static int gx_bare(uint8_t* m)
+{
+    static int om, pp;
+    if (!om)
+        om = cb_prop(m, "OverrideMaterials");
+    if (!om)
+        return 0;
+    uint8_t** l = *(uint8_t***)(m + om);
+    if (*(int32_t*)(m + om + 8) < 1 || !l || !l[0] || !obj_live(l[0]))
+        return 1;
+    if (!pp)
+        pp = cb_prop(l[0], "Parent");
+    if (!pp)
+        return 0;
+    uint8_t* p = *(uint8_t**)(l[0] + pp);
+    char a[80];
+    return !p || !obj_live(p) || strcmp(cb_name(p, a), "MI_Axe_02");
+}
+
+static void gx_fit(void)
+{
+    static DWORD t;
+    DWORD now = GetTickCount();
+    if (now - t < 60)
+        return;
+    t = now;
+    if (!gx_sm || gx_sk <= 0 || !obj_live(gx_sm))
+        return;
+    static int so, sc;
+
+    static struct
+    {
+        uint8_t* m;
+        int n;
+    } tr[16];
+
+    static int ti;
+    for (int i = 0; i < g_skn[SK_PROP]; i++)
+    {
+        uint8_t* o = g_sk[SK_PROP][i];
+        if (!obj_alive(o) || !cb_is(o, "BP_GrenadeLauncher_AmmoProp_C"))
+            continue;
+        uint8_t* m = de_member(o, "AmmoMesh");
+        if (!m || !obj_alive(m))
+            continue;
+        if (!so)
+        {
+            so = cb_prop(m, "StaticMesh");
+            sc = cb_prop(m, "RelativeScale3D");
+        }
+        if (!so || !sc || *(uint8_t**)(m + so) != gx_sm)
+            continue;
+        int k = 0;
+        while (k < 16 && tr[k].m != m)
+            k++;
+        if (k == 16)
+        {
+            k = ti;
+            ti = (ti + 1) & 15;
+            tr[k].m = m;
+            tr[k].n = 0;
+        }
+        if (tr[k].n < 3 && gx_bare(m))
+        {
+            tr[k].n++;
+            gx_wrap(m);
+        }
+        float* s = (float*)(m + sc);
+        if (fabsf(s[0] - gx_sk) < .02f && fabsf(s[1] - gx_sk) < .02f && fabsf(s[2] - gx_sk) < .02f)
+            continue;
+        static int said;
+        if (said++ < 6)
+            plog("A grenade shell had the wrong size (%.2f %.2f %.2f), put back to %.2f", s[0], s[1], s[2], gx_sk);
+        float n[16] = {gx_sk, gx_sk, gx_sk};
+        de_call(m, "SetRelativeScale3D", n);
+    }
+}
+
 static void gx_shells(void)
 {
     int i = 0;
@@ -276,12 +368,16 @@ static void gx_shells(void)
         if (!so || *(uint8_t**)(o + so) != old)
             continue;
         uint8_t* u = *(uint8_t**)(o + 0x20);
-        if (!u || strncmp(cb_name(*(uint8_t**)(u + 0x10), a), "BP_GrenadeLauncher", 18))
+        if (!u)
+            continue;
+        int cls = !strncmp(cb_name(u, a), "BP_GrenadeLauncher", 18) && strstr(cb_name(*(uint8_t**)(u + 0x10), a), "GeneratedClass");
+        if (!cls && strncmp(cb_name(*(uint8_t**)(u + 0x10), a), "BP_GrenadeLauncher", 18))
             continue;
         char n[80];
-        int def = !strncmp(cb_name(u, n), "Default__", 9);
+        int def = cls || !strncmp(cb_name(u, n), "Default__", 9);
+        cb_name(u, n);
         int sc = cb_prop(o, "RelativeScale3D");
-        if (!sc || def)
+        if (!sc)
             continue;
         float l0[3], h0[3], l1[3], h1[3], s0[3];
         memcpy(s0, o + sc, 12);
@@ -289,6 +385,12 @@ static void gx_shells(void)
         uint8_t p[128] = {0};
         memcpy(p, &mesh, 8);
         de_call(o, "SetStaticMesh", p);
+        if (*(uint8_t**)(o + so) != mesh)
+        {
+            if (!def)
+                continue;
+            *(uint8_t**)(o + so) = mesh;
+        }
         gx_bound(o, l1, h1);
         int ax = 0;
         float w0[3], w1[3];
@@ -299,24 +401,21 @@ static void gx_shells(void)
             if (w0[k] > w0[ax])
                 ax = k;
         }
-        float d0 = w0[(ax + 1) % 3], k1 = w1[0] > .1f ? d0 / w1[0] : 1;
-        if (k1 * w1[2] > w0[ax] * 1.05f && w1[2] > .1f)
+        float d0 = w0[(ax + 1) % 3], k1 = w1[0] > .1f && d0 > .1f ? d0 / w1[0] : 1.21f;
+        if (w0[ax] > .1f && k1 * w1[2] > w0[ax] * 1.05f && w1[2] > .1f)
             k1 = w0[ax] * 1.05f / w1[2];
-        uint8_t* m = arm_paint(o, "Shell");
-        if (m)
-        {
-            uint8_t q[64] = {0};
-            uint8_t* f = de_method(o, "SetMaterial");
-            if (f)
-            {
-                memcpy(q + ob_at(f, "Material"), &m, 8);
-                o_PE(o, f, q);
-            }
-        }
+        gx_wrap(o);
         float s1[4] = {k1, k1, k1};
-        memset(p, 0, 128);
-        memcpy(p, s1, 12);
-        de_call(o, "SetRelativeScale3D", p);
+        gx_sm = mesh;
+        gx_sk = k1;
+        if (def)
+            memcpy(o + sc, s1, 12);
+        else
+        {
+            memset(p, 0, 128);
+            memcpy(p, s1, 12);
+            de_call(o, "SetRelativeScale3D", p);
+        }
     }
 }
 
@@ -849,6 +948,8 @@ static void gx_menus(uint8_t* me)
 
 static void gx_tick(void)
 {
+    if (cb_names)
+        gx_fit();
     static DWORD t;
     static int k;
     DWORD now = GetTickCount();

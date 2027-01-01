@@ -91,14 +91,16 @@ static void gw_text(char* out, size_t cap)
     out[0] = 0;
     if (!gw_set || gw_gen != cx_gen)
         return;
-    int top[4], n = 0;
+    int top[4] = {0}, n = 0;
     for (int i = 1; i < cx_n && i < CX_KINDS; i++)
     {
         int d = (int)gw_was[i] - (int)gw_base[i];
         if (d < 40)
             continue;
-        int j = n < 4 ? n++ : 3;
-        if (j == 3 && n == 4 && d <= (int)gw_was[top[3]] - (int)gw_base[top[3]] && top[3] != 0)
+        int j = 3;
+        if (n < 4)
+            j = n++;
+        else if (d <= (int)gw_was[top[3]] - (int)gw_base[top[3]])
             continue;
         while (j > 0 && d > (int)gw_was[top[j - 1]] - (int)gw_base[top[j - 1]])
         {
@@ -154,8 +156,21 @@ static void sk_tick(void)
         kg = cx_gen;
         memset(kv, 0, sizeof kv);
     }
+    LARGE_INTEGER q0, q1, qf;
+    QueryPerformanceFrequency(&qf);
+    QueryPerformanceCounter(&q0);
+    int from = at;
     for (int i = at; i < end; i++)
     {
+        if (!((i - from + 1) & 2047))
+        {
+            QueryPerformanceCounter(&q1);
+            if ((q1.QuadPart - q0.QuadPart) * 1000 > qf.QuadPart)
+            {
+                end = i;
+                break;
+            }
+        }
         uint8_t* c = chunks[i >> 16];
         if (!c)
             continue;

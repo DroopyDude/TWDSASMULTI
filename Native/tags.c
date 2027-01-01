@@ -4,7 +4,7 @@ typedef struct
 {
     uint8_t *sync, *pawn, *comp, *wid, *trk;
     char name[40];
-    int hp, vis, los, bad, part, coins;
+    int hp, vis, los, bad, part, coins, gho;
     DWORD t;
 } TgTag;
 
@@ -241,6 +241,31 @@ static void nt_coin(TgTag* t)
     }
 }
 
+static int gs_state(const char* n);
+
+static void nt_ghost(TgTag* t)
+{
+    int g = gs_state(t->name) == 2;
+    if (t->gho == g + 1)
+        return;
+    t->gho = g + 1;
+    uint8_t* n = de_member(t->wid, "TagName");
+    if (!n || !obj_alive(n))
+        return;
+    static float was[4];
+    static int got;
+    int o = cb_prop(n, "ColorAndOpacity");
+    if (!got && o)
+    {
+        memcpy(was, n + o, 16);
+        got = 1;
+    }
+    uint8_t q[64] = {0};
+    static const float red[4] = {.85f, .02f, .01f, 1};
+    memcpy(q, g ? red : was, 16);
+    de_call(n, "SetColorAndOpacity", q);
+}
+
 static void nt_tick(void)
 {
     uint8_t* me = gu_pawn();
@@ -305,6 +330,7 @@ static void nt_tick(void)
         if (now - t->t > 200)
         {
             t->t = now;
+            nt_ghost(t);
             {
                 nt_coin(t);
                 int part = 3;

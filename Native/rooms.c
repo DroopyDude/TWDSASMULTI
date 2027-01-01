@@ -461,6 +461,35 @@ static int rm_talk(uint8_t* npc, uint8_t* cls)
     rt.npc = npc;
     rt.r = rad;
     int need, n = rt_count(&need);
+    {
+        uint8_t* l[8];
+        int k = cb_players(npc, l);
+        uint8_t* b = NULL;
+        float bd = (rad < 300 ? 900 : rad) * (rad < 300 ? 900 : rad);
+        int still = 0;
+        for (int i = 0; i < k; i++)
+        {
+            float* z = l[i] && obj_alive(l[i]) && !tg_dead(l[i]) ? wa_loc(l[i]) : NULL;
+            if (!z)
+                continue;
+            float d = (z[0] - c[0]) * (z[0] - c[0]) + (z[1] - c[1]) * (z[1] - c[1]);
+            if (d < bd)
+            {
+                if (l[i] == rt_first)
+                    still = 1;
+                if (!b || d < (wa_loc(b)[0] - c[0]) * (wa_loc(b)[0] - c[0]) + (wa_loc(b)[1] - c[1]) * (wa_loc(b)[1] - c[1]))
+                    b = l[i];
+            }
+        }
+        if (rt_fnpc != npc || !still)
+        {
+            rt_fnpc = npc;
+            rt_first = b;
+            char w1[40] = "-";
+            if (b)
+                de_pawn_name(b, w1);
+        }
+    }
     DWORD now = GetTickCount();
     if (!rt_since || (rt.t && now - rt.t > 20000))
         rt_since = now;

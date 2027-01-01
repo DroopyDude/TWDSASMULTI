@@ -1,5 +1,7 @@
 // TWDSASMULTI Source Code. If you wish to sample or use this code in general, you must abide by the GPL-3.0 License rules stated on the provided License.txt, which can be found on the TWDSASMULTI Github page.
 
+static int gs_is(void* p);
+
 static struct
 {
     char who[40];
@@ -108,7 +110,7 @@ static void lm_say(uint8_t* me)
     if (now - t < 100)
         return;
     t = now;
-    uint8_t* c = lm_mine(me);
+    uint8_t* c = gs_is(me) ? NULL : lm_mine(me);
     float* z = wa_loc(me);
     if (!z)
         return;
@@ -381,7 +383,7 @@ static void lm_tick(void)
                 if (de_pawn_name(l[j], n) && !strcmp(n, lm[i].who))
                     lm[i].pawn = l[j];
         }
-        int on = lm[i].in > 0 && lm[i].pawn && now - lm[i].heard < 8000 && !tg_dead(lm[i].pawn);
+        int on = lm[i].in > 0 && lm[i].pawn && now - lm[i].heard < 8000 && !gs_is(lm[i].pawn) && !tg_dead(lm[i].pawn);
         if (!on && !lm[i].was)
             continue;
         if (on && !lm[i].lamp)

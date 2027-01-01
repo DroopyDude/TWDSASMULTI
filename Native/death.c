@@ -866,7 +866,7 @@ static void de_menu_backup(void)
         if (up && now - up > 600)
         {
             up = 0;
-            if (de_session() && !g_dead_me && g_menu_open && g_local_pause && g_menu_owner && obj_alive(g_menu_owner))
+            if (de_session() && !g_dead_me && g_local_pause && g_menu_owner && obj_alive(g_menu_owner))
             {
                 uint8_t no[16] = {0};
                 de_call(g_menu_owner, "HandlePause", no);
