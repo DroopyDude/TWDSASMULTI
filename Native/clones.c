@@ -85,6 +85,52 @@ static int cl_huge(uint8_t* a, float* s)
     return *s > 130;
 }
 
+static int cl_bag(uint8_t* c)
+{
+    uint8_t* d = c && obj_alive(c) ? tb_cdo(c) : NULL;
+    return d && cb_is(d, "TWDBackpack");
+}
+
+static int cl_kin(uint8_t* a, uint8_t* k)
+{
+    static uint8_t* sc;
+    uint8_t* c = *(uint8_t**)(a + 0x10);
+    if (c == k)
+        return 1;
+    if (!cl_bag(k))
+        return 0;
+    if (!sc || !obj_alive(sc))
+        sc = de_object("StaticMeshActor");
+    return c == sc;
+}
+
+static uint8_t* cl_sack(uint8_t* c)
+{
+    uint8_t *b = de_member(tb_cdo(c), "BackpackMeshComponent"), *m = b ? de_member(b, "StaticMesh") : NULL,
+            *sc = de_object("StaticMeshActor");
+    if (!m || !obj_alive(m) || !sc)
+        return NULL;
+    void (*pre)(uint8_t*) = tr_pre;
+    tr_pre = NULL;
+    float t[9] = {0, 0, 0, 0, 0, 0, 1, 1, 1};
+    uint8_t* a = tr_spawn(sc, t, 1);
+    tr_pre = pre;
+    uint8_t* k = a ? de_member(a, "StaticMeshComponent") : NULL;
+    if (!k)
+    {
+        cl_gone(a);
+        return NULL;
+    }
+    uint8_t q[32] = {0};
+    q[0] = 2;
+    de_call(k, "SetMobility", q);
+    memset(q, 0, 32);
+    memcpy(q, &m, 8);
+    de_call(k, "SetStaticMesh", q);
+    cl_calm(a);
+    return a;
+}
+
 static uint8_t* cl_new(uint8_t* c)
 {
     char mb[80];
@@ -92,6 +138,8 @@ static uint8_t* cl_new(uint8_t* c)
     {
         return NULL;
     }
+    if (cl_bag(c))
+        return cl_sack(c);
     uint8_t* d = c && obj_alive(c) ? tb_cdo(c) : NULL;
     if (!d || cb_is(d, "Pawn") || !cb_is(d, "Actor"))
         return NULL;
@@ -225,7 +273,7 @@ static void cl_one(uint8_t* o, uint8_t* me)
         for (int j = 0; j < cl_v[s].n; j++)
         {
             uint8_t* a = cl_v[s].c[j];
-            if (!a || !obj_alive(a) || *(uint8_t**)(a + 0x10) != k)
+            if (!a || !obj_alive(a) || !cl_kin(a, k))
                 continue;
             if (j != i)
                 same = 0;
@@ -618,6 +666,13 @@ static void cl_hold(uint8_t* o)
         }
         HiTf z;
         cl_way(&d, &z);
+        if (!strcmp(cb_name(*(uint8_t**)(c[i] + 0x10), (char[80]){0}), "StaticMeshActor"))
+        {
+            static const HiTf bk = {{0, 0, 0, 1}, {0, -4.185f, -6.852f, 0}, {1, 1, 1, 0}};
+            HiTf x;
+            sm_join(&bk, &d, &x);
+            d = x;
+        }
         sm_join(&d, &cl_h[s].at, &z);
         int go = 0;
         if (!cl_h[s].ok)

@@ -250,15 +250,94 @@ static void gx_bound(uint8_t* c, float* lo, float* hi)
 static uint8_t* gx_sm;
 static float gx_sk;
 
+static uint8_t* gx_ink(uint8_t* mesh)
+{
+    static uint8_t* ink;
+    static int at;
+    static DWORD t;
+    if (!at)
+        at = cb_prop(mesh, "StaticMaterials");
+    if (!at)
+        return NULL;
+    uint8_t** sl = *(uint8_t***)(mesh + at);
+    if (*(int32_t*)(mesh + at + 8) < 1 || !sl)
+        return NULL;
+    if (ink && sl[0] == ink && obj_live(ink))
+        return ink;
+    DWORD now = GetTickCount();
+    if (t && now - t < 3000)
+        return NULL;
+    t = now;
+    uint8_t *me = gu_pawn(), *src = de_load_asset("/Game/Interactables/Weapons/Axe/MI_Axe_02.MI_Axe_02"),
+            *lib = de_object("Default__KismetMaterialLibrary"), *f = lib ? de_method(lib, "CreateDynamicMaterialInstance") : NULL;
+    if (!me || !src || !f)
+        return NULL;
+    uint8_t p[128] = {0};
+    memcpy(p + ob_at(f, "WorldContextObject"), &me, 8);
+    memcpy(p + ob_at(f, "Parent"), &src, 8);
+    o_PE(lib, f, p);
+    uint8_t* d = *(uint8_t**)(p + ob_at(f, "ReturnValue"));
+    if (!d || !obj_alive(d))
+        return NULL;
+    char a[120];
+    uint8_t* ow = *(uint8_t**)(d + 0x20);
+    if (!ow || !strstr(cb_name(ow, a), "Transient"))
+    {
+        return NULL;
+    }
+    static const char* const n[3][2] = {{"Diffuse", "D"}, {"MetallicRoughnessAO", "M"}, {"NormalTex", "N"}};
+    uint8_t *sf = de_method(d, "SetTextureParameterValue"), *nf = de_method(d, "SetScalarParameterValue");
+    int ok = 0;
+    for (int i = 0; sf && i < 3; i++)
+    {
+        snprintf(a, sizeof a, "/Game/TWDMP/Shell/T_MPShell_%s.T_MPShell_%s", n[i][1], n[i][1]);
+        uint8_t* x = de_load_asset(a);
+        if (!x)
+            continue;
+        uint8_t q[64] = {0};
+        uint64_t nm = gu_name(n[i][0]);
+        memcpy(q + ob_at(sf, "ParameterName"), &nm, 8);
+        memcpy(q + ob_at(sf, "Value"), &x, 8);
+        o_PE(d, sf, q);
+        ok++;
+    }
+    if (nf)
+    {
+        uint8_t q[64] = {0};
+        uint64_t nm = gu_name("BloodAmount");
+        memcpy(q + ob_at(nf, "ParameterName"), &nm, 8);
+        o_PE(d, nf, q);
+    }
+    if (ok < 3)
+        return NULL;
+    sl[0] = d;
+    ink = d;
+    return d;
+}
+
 static void gx_wrap(uint8_t* o)
 {
-    uint8_t* m = arm_paint(o, "Shell");
+    static int so;
+    if (!so)
+        so = cb_prop(o, "StaticMesh");
+    uint8_t* sm = so ? *(uint8_t**)(o + so) : NULL;
+    uint8_t* m = sm && obj_live(sm) ? gx_ink(sm) : NULL;
     uint8_t* f = de_method(o, "SetMaterial");
     if (!m || !f)
         return;
     uint8_t q[64] = {0};
     memcpy(q + ob_at(f, "Material"), &m, 8);
     o_PE(o, f, q);
+}
+
+static void gx_turn(const float* r, const float* v, float* o)
+{
+    float d = .01745329f, sp = sinf(r[0] * d), cp = cosf(r[0] * d), sy = sinf(r[1] * d), cy = cosf(r[1] * d), sr = sinf(r[2] * d),
+          cr = cosf(r[2] * d);
+    float x[3] = {cp * cy, cp * sy, sp}, y[3] = {sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp},
+          z[3] = {-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp};
+    for (int i = 0; i < 3; i++)
+        o[i] = v[0] * x[i] + v[1] * y[i] + v[2] * z[i];
 }
 
 static int gx_bare(uint8_t* m)
@@ -339,6 +418,74 @@ static void gx_fit(void)
     }
 }
 
+static void gx_seat(uint8_t* old, uint8_t* mesh)
+{
+    static float want[3], k;
+    static uint8_t *fo, *fm;
+    static int so, sl, sr, sc;
+    if (fo != old || fm != mesh || !k)
+    {
+        static const float a[3] = {-.98f, -.98f, 0}, b[3] = {.98f, .98f, 5.44f}, c[3] = {-2.2f, -2.2f, -4.71f}, d[3] = {2.2f, 2.2f, 4.71f};
+        static const float s0[3] = {3, 3, 2}, r0[3] = {0, -90, 90};
+        float w = (b[0] - a[0]) * 3, h = (b[2] - a[2]) * 2, m[3], v[3];
+        k = w / (d[0] - c[0]);
+        if (k * (d[2] - c[2]) > h * 1.05f)
+            k = h * 1.05f / (d[2] - c[2]);
+        for (int i = 0; i < 3; i++)
+            m[i] = (a[i] + b[i]) * .5f * s0[i] - (c[i] + d[i]) * .5f * k;
+        gx_turn(r0, m, v);
+        want[0] = -25 + v[0];
+        want[1] = v[1];
+        want[2] = .5f + v[2];
+        fo = old;
+        fm = mesh;
+    }
+    int i = 0;
+    uint8_t* o;
+    char a[80];
+    while ((o = gx_next(&i, CX("BP_GrenadeLauncher_C", 1))))
+    {
+        if (!obj_alive(o) || !strncmp(cb_name(o, a), "Default__", 9))
+            continue;
+        uint8_t* m = de_member(o, "BP_Temp_Shell");
+        if (!m || !obj_alive(m))
+            continue;
+        if (!so)
+        {
+            so = cb_prop(m, "StaticMesh");
+            sl = cb_prop(m, "RelativeLocation");
+            sr = cb_prop(m, "RelativeRotation");
+            sc = cb_prop(m, "RelativeScale3D");
+        }
+        if (!so || !sl || !sc)
+            return;
+        if (*(uint8_t**)(m + so) != mesh)
+        {
+            uint8_t p[16] = {0};
+            memcpy(p, &mesh, 8);
+            de_call(m, "SetStaticMesh", p);
+        }
+        if (gx_bare(m))
+            gx_wrap(m);
+        float *l = (float*)(m + sl), *s = (float*)(m + sc);
+        if (fabsf(s[0] - k) > .01f || fabsf(s[1] - k) > .01f || fabsf(s[2] - k) > .01f)
+        {
+            float n[4] = {k, k, k};
+            de_call(m, "SetRelativeScale3D", n);
+        }
+        if (fabsf(l[0] - want[0]) > .05f || fabsf(l[1] - want[1]) > .05f || fabsf(l[2] - want[2]) > .05f)
+        {
+            uint8_t* f = de_method(m, "K2_SetRelativeLocation");
+            _Alignas(16) uint8_t p[256] = {0};
+            if (f)
+            {
+                memcpy(p + ob_at(f, "NewLocation"), want, 12);
+                o_PE(m, f, p);
+            }
+        }
+    }
+}
+
 static void gx_shells(void)
 {
     int i = 0;
@@ -357,6 +504,8 @@ static void gx_shells(void)
         bad++;
         return;
     }
+    gx_ink(mesh);
+    gx_seat(old, mesh);
     i = 0;
     uint8_t* o;
     char a[80];
@@ -374,6 +523,8 @@ static void gx_shells(void)
         if (!cls && strncmp(cb_name(*(uint8_t**)(u + 0x10), a), "BP_GrenadeLauncher", 18))
             continue;
         char n[80];
+        if (!strncmp(cb_name(o, n), "BP_Temp_Shell", 13))
+            continue;
         int def = cls || !strncmp(cb_name(u, n), "Default__", 9);
         cb_name(u, n);
         int sc = cb_prop(o, "RelativeScale3D");
@@ -953,7 +1104,7 @@ static void gx_tick(void)
     static DWORD t;
     static int k;
     DWORD now = GetTickCount();
-    if (now - t < 300 || !cb_names)
+    if (now - t < 550 || !cb_names)
         return;
     t = now;
     uint8_t* me = gu_pawn();

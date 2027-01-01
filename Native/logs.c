@@ -367,6 +367,7 @@ static double pl_net, pl_nett, pt_s[12];
 static LARGE_INTEGER pt_l;
 static int pt_n;
 static void gw_text(char* out, size_t cap);
+static void xt_text(char* b, size_t cap);
 
 static void pl_at(int i)
 {
@@ -491,6 +492,8 @@ static void pl_pace(double fps, double top, double mod)
             v[b] = -1;
         }
     };
+    char xs[140];
+    xt_text(xs, sizeof xs);
     memset(pt_s, 0, sizeof pt_s);
     pt_n = 0;
     pl_sum();
@@ -516,6 +519,7 @@ static void pl_pace(double fps, double top, double mod)
             char gt[420];
             gw_text(gt, sizeof gt);
             plog("The busiest parts of the mod are %s%s%s", tops, gt[0] ? ". Since the map loaded: " : "", gt);
+            plog("Inside part 5 the busiest jobs are %s", xs);
             plog("The processor runs at about %.1f GHz right now", cpu_ghz());
             mem_say();
         }

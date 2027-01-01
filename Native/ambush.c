@@ -193,6 +193,19 @@ static uint8_t* ab_task(const char* name)
     return NULL;
 }
 
+static int ab_beaten(void)
+{
+    if (ck_story(149) || ck_story(152) || ab_task("BP_CalmBeforeStorm_Task") || ab_task("BP_Tower_04_Task"))
+        return 1;
+    uint8_t *k = ab_task("BP_Mission_7_Task"), **d;
+    int n = k ? tj_subs(k, &d) : 0;
+    char c[90];
+    for (int i = 0; i < n; i++)
+        if (d[i] && obj_alive(d[i]) && d[i][0x58] == 2 && strstr(cb_name(*(uint8_t**)(d[i] + 0x10), c), "7_Subtask_C_"))
+            return 1;
+    return 0;
+}
+
 static int ab_in(const char* list, const char* cls)
 {
     char b[200];
@@ -1826,7 +1839,7 @@ static void h_Done(void* ctx, void* stack, void* res)
     if (me && strstr(cb_name(actor_world(me), m), "BY_School1") && !ab.on && !ab.left)
     {
         uint8_t* k = ab_task("BP_Mission_4_Task");
-        if (k && ab_last(k, &line))
+        if (k && !ab_beaten() && ab_last(k, &line))
         {
             if (!ab.dice)
             {
@@ -1945,14 +1958,8 @@ static void ab_tick(void)
         return;
     char m[90];
     cb_name(w, m);
-    uint8_t* t7 = ab_task("BP_Mission_7_Task");
-    if (t7 && !ab_force)
-    {
-        uint8_t** d;
-        int n = tj_subs(t7, &d);
-        if (n && d[n - 1] && d[n - 1][0x58] == 2)
-            return;
-    }
+    if (!ab_force && ab_beaten())
+        return;
     if (ab_esc)
         for (int i = 0; i < 5; i++)
             if (ab_esc >> i & 1)

@@ -899,6 +899,21 @@ static void sm_cover(uint8_t* o, uint8_t* pw, uint8_t* me)
     float *b = wa_loc(pw), *c = wa_loc(me);
     if (!b || !c)
         return;
+
+    static struct
+    {
+        uint8_t* p;
+        DWORD t;
+    } lk[8];
+
+    DWORD tn = GetTickCount();
+    int e = 0;
+    while (e < 7 && lk[e].p && lk[e].p != pw)
+        e++;
+    if (lk[e].p == pw && tn - lk[e].t < 250)
+        return;
+    lk[e].p = pw;
+    lk[e].t = tn;
     for (int i = 0; i < g_skn[SK_SLOT]; i++)
     {
         uint8_t* s = g_sk[SK_SLOT][i];

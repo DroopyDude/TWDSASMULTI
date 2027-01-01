@@ -2911,40 +2911,48 @@ static void pg_solo(void)
     tg_tabs();
 }
 
+static double xt_v[39];
+static int xt_f;
+#define XT(k, ...)                                                                                                                         \
+    {                                                                                                                                      \
+        LARGE_INTEGER x0, x1;                                                                                                              \
+        QueryPerformanceCounter(&x0);                                                                                                      \
+        __VA_ARGS__ QueryPerformanceCounter(&x1);                                                                                          \
+        xt_v[k] += (double)(x1.QuadPart - x0.QuadPart);                                                                                    \
+    }
+
+static void xt_text(char* b, size_t cap)
+{
+    LARGE_INTEGER q;
+    QueryPerformanceFrequency(&q);
+    int c = 0;
+    b[0] = 0;
+    for (int r = 0; r < 5 && xt_f; r++)
+    {
+        int m = 0;
+        for (int i = 1; i < 39; i++)
+            if (xt_v[i] > xt_v[m])
+                m = i;
+        c += snprintf(b + c, cap - c, "%s%d (%.2f ms)", r ? ", " : "", m + 1, xt_v[m] * 1000 / q.QuadPart / xt_f);
+        xt_v[m] = -1;
+    }
+    memset(xt_v, 0, sizeof xt_v);
+    xt_f = 0;
+}
+
 static void ab_known(void);
 
 static void ex_tick(void)
 {
-    nw_tick();
+    xt_f++;
+    XT(0, nw_tick();)
     if (cb_names)
-        ab_known();
-    if (cb_names)
-        ec_keep(gu_pawn());
-    hd_tick();
-    gx_tick();
-    hi_tick();
-    ic_tick();
-    wk_paint();
-    trial_tick();
-    dl_tick();
-    cr_tick();
-    uw_tick();
-    lf_tick();
-    lm_tick();
-    fz_tick();
-    dy_tick();
-    my_rate();
-    my_tick();
-    lz_tick();
-    my_rest();
-    if (cb_names && gu_pawn())
-        my_ghost(gu_pawn());
-    vw_tick();
-    ja_tick();
-    ls_tick();
-    rm_tick();
-    ct2_tick();
-    static int sd;
+        XT(1, ab_known();)
+        if (cb_names) XT(36, ec_keep(gu_pawn());) XT(2, hd_tick();) XT(3, gx_tick();) XT(4, hi_tick();) XT(5, ic_tick();) XT(6, wk_paint();)
+            XT(7, trial_tick();) XT(8, dl_tick();) XT(9, cr_tick();) XT(10, uw_tick();) XT(11, lf_tick();) XT(12, lm_tick();)
+                XT(13, fz_tick();) XT(14, dy_tick();) XT(15, my_rate();) XT(16, my_tick();) XT(17, lz_tick();)
+                    XT(18, my_rest();) if (cb_names && gu_pawn()) XT(37, my_ghost(gu_pawn());) XT(19, vw_tick();) XT(20, ja_tick();)
+                        XT(21, ls_tick();) XT(22, rm_tick();) XT(23, ct2_tick();) static int sd;
     if (!sd)
     {
         sd = 1;
@@ -2955,28 +2963,19 @@ static void ex_tick(void)
         if (GetTickCount() - pt > 500)
         {
             pt = GetTickCount();
-            ps_note();
+            XT(38, ps_note();)
         }
     }
     if (!g_trial)
     {
-        ct_tick();
-        ca_tick();
+        XT(24, ct_tick();) XT(25, ca_tick();)
     }
     if (g_hosting || g_client || gu_pawn())
     {
-        sg_tick();
-        pr_tick();
-        dr_tick();
-        ns_tick();
-        if (!g_trial)
+        XT(26, sg_tick();) XT(27, pr_tick();) XT(28, dr_tick();) XT(29, ns_tick();) if (!g_trial)
         {
-            ab_tick();
-            el_tick();
-            sf_tick();
-            tw_tick();
-            pe_tick();
+            XT(30, ab_tick();) XT(31, el_tick();) XT(32, sf_tick();) XT(33, tw_tick();) XT(34, pe_tick();)
         }
-        ht_tick();
+        XT(35, ht_tick();)
     }
 }
